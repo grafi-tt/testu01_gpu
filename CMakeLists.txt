@@ -1,7 +1,7 @@
 # testu01_gpu: the tests of BigCrush on a GPU, by HIP (ROCm) or CUDA, for counter-based generators.
 #
 #   cmake -B build [-DTESTU01_GPU_BACKEND=HIP|CUDA] [-DCMAKE_HIP_ARCHITECTURES=gfx1030 | -DCMAKE_CUDA_ARCHITECTURES=89]
-#         [-DTestU01_ROOT=/usr/local] [-DTESTU01_GPU_HOST_FLAGS=-march=native]
+#         [-DTESTU01_GPU_BUILD_TESTU01=OFF -DTestU01_ROOT=/usr/local] [-DTESTU01_GPU_HOST_FLAGS=-march=native]
 #   cmake --build build && cmake --install build --prefix /some/prefix
 #
 # Options:
@@ -11,7 +11,11 @@
 #                             compiled at run time for the device); default gfx1030
 #   CMAKE_CUDA_ARCHITECTURES  (CUDA) the GPU architectures of the kernels of Thrust; default native (the GPUs of
 #                             the build machine), or those of nvcc if it finds none
-#   TestU01_ROOT              the installation prefix of TestU01 (its headers, probdist and mylib)
+#   TESTU01_GPU_BUILD_TESTU01 build the libraries probdist and mylib of TestU01 from its source, downloaded from
+#                             GitHub (TESTU01_GPU_TESTU01_URL), by its configure and make with CMAKE_C_COMPILER and
+#                             CMAKE_C_FLAGS, and link them statically (default ON); OFF: an installation of TestU01
+#   TestU01_ROOT              (TESTU01_GPU_BUILD_TESTU01=OFF) the installation prefix of TestU01 (its headers,
+#                             probdist and mylib)
 #   TESTU01_GPU_HOST_FLAGS    flags of the host code only (default none, portable), e.g. -march=native for the
 #                             SIMD of the host in the tests on the host (LinearComp)
 #   TESTU01_GPU_EXAMPLES      build the example splitmix_bigcrush (default ON for the top-level project)
@@ -55,6 +59,7 @@ endif()
 
 set(TESTU01_GPU_HOST_FLAGS "" CACHE STRING "flags of the host code only, e.g. -march=native")
 option(TESTU01_GPU_EXAMPLES "build the example splitmix_bigcrush" ${PROJECT_IS_TOP_LEVEL})
+option(TESTU01_GPU_BUILD_TESTU01 "build probdist and mylib of TestU01 from its source (else: find an installation)" ON)
 
 include(GNUInstallDirs)
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
@@ -70,7 +75,12 @@ else()
   set(gpu_runtime CUDA::cudart)
   set(gpu_libs CUDA::cudart CUDA::cuda_driver CUDA::nvrtc CUDA::cufft)
 endif()
-find_package(TestU01 REQUIRED)
+if(TESTU01_GPU_BUILD_TESTU01)
+  enable_language(C)
+  include(BuildTestU01)
+else()
+  find_package(TestU01 REQUIRED)
+endif()
 
 # the device code and the parameters header, embedded into the library as raw string literals
 set(gen ${CMAKE_CURRENT_BINARY_DIR}/generated)
@@ -143,4 +153,9 @@ write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/testu01_gpu-config-
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/testu01_gpu-config.cmake
               ${CMAKE_CURRENT_BINARY_DIR}/testu01_gpu-config-version.cmake cmake/FindTestU01.cmake
         DESTINATION ${cmakedir})
+if(TESTU01_GPU_BUILD_TESTU01)
+  # the static libraries of TestU01 built here, which the users of a static testu01_gpu link (see the package)
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/testu01/lib/libprobdist.a ${CMAKE_CURRENT_BINARY_DIR}/testu01/lib/libmylib.a
+          DESTINATION ${CMAKE_INSTALL_LIBDIR}/testu01_gpu)
+endif()
 install(FILES LICENSE LICENSE.TestU01 NOTICE DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/testu01_gpu)

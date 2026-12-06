@@ -8,20 +8,23 @@ Currently only counter-based generators are supported: generators whose output a
 
 ## Build
 
-Requirements: ROCm (HIP, hiprtc, rocFFT and rocThrust) or the CUDA Toolkit (NVRTC, cuFFT and Thrust; a GPU of compute capability 6.0 or later), and an installation of TestU01. The host code is written in C++20 (with `std::format`, e.g. GCC 13 or later), while the header requires only C++17 of its users.
+Requirements: ROCm (HIP, hiprtc, rocFFT and rocThrust) or the CUDA Toolkit (NVRTC, cuFFT and Thrust; a GPU of compute capability 6.0 or later), and the libraries probdist and mylib of TestU01: by default, CMake downloads the source of TestU01 ([TestU01-2009](https://github.com/umontreal-simul/TestU01-2009), TestU01 1.2.3) and builds them by its configure and make (a C compiler and make are needed), or it uses an installation of TestU01. The host code is written in C++20 (with `std::format`, e.g. GCC 13 or later), while the header requires only C++17 of its users.
 
 With CMake (3.21 or later):
 
 ```sh
 cmake -B build                                       # Release, the static library, HIP (for gfx1030) if found, else CUDA
-cmake -B build -DCMAKE_HIP_ARCHITECTURES="gfx1030;gfx1100" -DTestU01_ROOT=/opt/testu01
+cmake -B build -DCMAKE_HIP_ARCHITECTURES="gfx1030;gfx1100"
+cmake -B build -DTESTU01_GPU_BUILD_TESTU01=OFF -DTestU01_ROOT=/opt/testu01  # an installation of TestU01 instead
 cmake -B build -DTESTU01_GPU_BACKEND=CUDA -DCMAKE_CUDA_ARCHITECTURES="80;89"  # CUDA (default: the GPUs of the build machine)
 cmake -B build -DTESTU01_GPU_HOST_FLAGS=-march=native  # the SIMD of the host for the tests on the host (LinearComp), not portable
 cmake --build build                                  # build/libtestu01_gpu.a and the example build/splitmix_bigcrush
 cmake --install build --prefix /opt/testu01_gpu      # the headers, the library and the CMake package
 ```
 
-Other options: `-DBUILD_SHARED_LIBS=ON` (a shared library), `-DTESTU01_GPU_EXAMPLES=OFF`. A CMake project uses the installed library by
+Other options: `-DBUILD_SHARED_LIBS=ON` (a shared library), `-DTESTU01_GPU_EXAMPLES=OFF`.
+
+`TESTU01_GPU_BUILD_TESTU01` (default ON) builds probdist and mylib of TestU01 as an external project: the source archive of a fixed commit of TestU01-2009 (`TESTU01_GPU_TESTU01_URL`, which may name a local copy, checked by `TESTU01_GPU_TESTU01_SHA256`), configured with `CMAKE_C_COMPILER` and `CMAKE_C_FLAGS` (with the flags of the build type), and built into `build/testu01` as static, position-independent libraries. The library links them statically, and the installation puts them in `lib/testu01_gpu` for the users of a static library (the CMake package finds them there). With `-DTESTU01_GPU_BUILD_TESTU01=OFF`, CMake finds an installation of TestU01 (`TestU01_ROOT`: its prefix; the layout of TestU01 or of the package libtestu01-0-dev of Debian and Ubuntu). A CMake project uses the installed library by
 
 ```cmake
 find_package(testu01_gpu REQUIRED)  # (CMAKE_PREFIX_PATH including the prefix of the installation)
@@ -30,7 +33,7 @@ target_link_libraries(app PRIVATE testu01_gpu::testu01_gpu)
 
 or the source tree by `add_subdirectory(testu01_gpu)` and the same target. `TESTU01_GPU_BACKEND` chooses HIP or CUDA (by default HIP if CMake finds a HIP compiler, else CUDA); the installed package records it (`testu01_gpu_BACKEND`). The kernels of the tests are compiled at run time for the current device (by hiprtc or NVRTC), but those of rocThrust or Thrust (the sorts and prefix sums) are compiled by the build: for HIP, for `CMAKE_HIP_ARCHITECTURES` (default gfx1030), which must include the GPU used; for CUDA, for `CMAKE_CUDA_ARCHITECTURES` (default `native`, the GPUs of the build machine; a GPU newer than these runs their PTX, if any, compiled by the driver). `TESTU01_GPU_HOST_FLAGS` adds flags to the host code only (a list): the default is portable, and `-march=native` (passed to the host compiler by `-Xarch_host` for HIP and `-Xcompiler` for CUDA) lets the compiler vectorize the Berlekamp-Massey algorithm of LinearComp with the SIMD of the host (e.g. with AVX-512).
 
-A program built without CMake includes `include/testu01_gpu.hpp` and links `build/libtestu01_gpu.a -lprobdist -lmylib -lhiprtc -lrocfft` with `hipcc`, or for CUDA `build/libtestu01_gpu.a -lprobdist -lmylib -lnvrtc -lcufft -lcuda -lcudart` with `nvcc`.
+A program built without CMake includes `include/testu01_gpu.hpp` and links `build/libtestu01_gpu.a build/testu01/lib/libprobdist.a build/testu01/lib/libmylib.a -lhiprtc -lrocfft` with `hipcc`, or for CUDA `build/libtestu01_gpu.a build/testu01/lib/libprobdist.a build/testu01/lib/libmylib.a -lnvrtc -lcufft -lcuda -lcudart` with `nvcc` (`-lprobdist -lmylib` in place of the two archives with an installation of TestU01).
 
 ## Usage
 
