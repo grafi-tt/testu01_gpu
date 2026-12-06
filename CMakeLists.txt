@@ -1,7 +1,7 @@
 # testu01_gpu: the tests of BigCrush on a GPU, by HIP (ROCm) or CUDA, for counter-based generators.
 #
 #   cmake -B build [-DTESTU01_GPU_BACKEND=HIP|CUDA] [-DCMAKE_HIP_ARCHITECTURES=gfx1030 | -DCMAKE_CUDA_ARCHITECTURES=89]
-#         [-DTESTU01_GPU_BUILD_TESTU01=OFF -DTestU01_ROOT=/usr/local] [-DTESTU01_GPU_HOST_FLAGS=-march=native]
+#         [-DTestU01_ROOT=/usr/local | -DTESTU01_GPU_BUILD_TESTU01=OFF] [-DTESTU01_GPU_HOST_FLAGS=-march=native]
 #   cmake --build build && cmake --install build --prefix /some/prefix
 #
 # Options:
@@ -13,9 +13,10 @@
 #                             the build machine), or those of nvcc if it finds none
 #   TESTU01_GPU_BUILD_TESTU01 build the libraries probdist and mylib of TestU01 from its source, downloaded from
 #                             GitHub (TESTU01_GPU_TESTU01_URL), by its configure and make with CMAKE_C_COMPILER and
-#                             CMAKE_C_FLAGS, and link them statically (default ON); OFF: an installation of TestU01
-#   TestU01_ROOT              (TESTU01_GPU_BUILD_TESTU01=OFF) the installation prefix of TestU01 (its headers,
-#                             probdist and mylib)
+#                             CMAKE_C_FLAGS, and link them statically; OFF: an installation of TestU01 (default
+#                             OFF if TestU01_ROOT is given, else ON)
+#   TestU01_ROOT              the installation prefix of TestU01 (its headers, probdist and mylib), also as an
+#                             environment variable; given, an installation of TestU01 is used by default
 #   TESTU01_GPU_HOST_FLAGS    flags of the host code only (default none, portable), e.g. -march=native for the
 #                             SIMD of the host in the tests on the host (LinearComp)
 #   TESTU01_GPU_EXAMPLES      build the example splitmix_bigcrush (default ON for the top-level project)
@@ -59,7 +60,19 @@ endif()
 
 set(TESTU01_GPU_HOST_FLAGS "" CACHE STRING "flags of the host code only, e.g. -march=native")
 option(TESTU01_GPU_EXAMPLES "build the example splitmix_bigcrush" ${PROJECT_IS_TOP_LEVEL})
-option(TESTU01_GPU_BUILD_TESTU01 "build probdist and mylib of TestU01 from its source (else: find an installation)" ON)
+# the default: the installation of TestU01 at TestU01_ROOT if it is given, else TestU01 built from its source
+if(DEFINED TestU01_ROOT OR DEFINED ENV{TestU01_ROOT})
+  set(build_testu01_default OFF)
+else()
+  set(build_testu01_default ON)
+endif()
+option(TESTU01_GPU_BUILD_TESTU01 "build probdist and mylib of TestU01 from its source (else: find an installation)"
+       ${build_testu01_default})
+if(TESTU01_GPU_BUILD_TESTU01)
+  message(STATUS "testu01_gpu: TestU01 built from its source (TESTU01_GPU_BUILD_TESTU01=ON)")
+else()
+  message(STATUS "testu01_gpu: an installation of TestU01 (TESTU01_GPU_BUILD_TESTU01=OFF)")
+endif()
 
 include(GNUInstallDirs)
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
