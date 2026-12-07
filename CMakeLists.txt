@@ -21,7 +21,7 @@
 #   BUILD_SHARED_LIBS         a shared library in place of the static one
 cmake_minimum_required(VERSION 3.21)
 
-project(testu01_gpu VERSION 0.1.0 LANGUAGES CXX)
+project(testu01_gpu VERSION 0.2.0 LANGUAGES CXX)
 
 set(TESTU01_GPU_BACKEND "" CACHE STRING "the GPU backend: HIP or CUDA (empty: HIP if a HIP compiler is found, else CUDA)")
 set_property(CACHE TESTU01_GPU_BACKEND PROPERTY STRINGS "" HIP CUDA)
