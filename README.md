@@ -15,7 +15,7 @@ With CMake (3.21 or later):
 ```sh
 cmake -B build                                       # Release, the static library, HIP (for gfx1030) if found, else CUDA
 cmake -B build -DCMAKE_HIP_ARCHITECTURES="gfx1030;gfx1100"
-cmake -B build -DTestU01_ROOT=/opt/testu01           # the installation of TestU01 there instead of building it
+cmake -B build -DTESTU01_GPU_BUILD_TESTU01=OFF -DTestU01_ROOT=/opt/testu01  # an installation of TestU01 instead
 cmake -B build -DTESTU01_GPU_BACKEND=CUDA -DCMAKE_CUDA_ARCHITECTURES="80;89"  # CUDA (default: the GPUs of the build machine)
 cmake -B build -DTESTU01_GPU_HOST_FLAGS=-march=native  # the SIMD of the host for the tests on the host (LinearComp), not portable
 cmake --build build                                  # build/libtestu01_gpu.a and the example build/splitmix_bigcrush
@@ -24,7 +24,7 @@ cmake --install build --prefix /opt/testu01_gpu      # the headers, the library 
 
 Other options: `-DBUILD_SHARED_LIBS=ON` (a shared library), `-DTESTU01_GPU_EXAMPLES=OFF`.
 
-`TESTU01_GPU_BUILD_TESTU01` (default ON, or OFF if `TestU01_ROOT` is given) builds probdist and mylib of TestU01 as an external project: the source archive of a fixed commit of TestU01-2009 (`TESTU01_GPU_TESTU01_URL`, which may name a local copy, checked by `TESTU01_GPU_TESTU01_SHA256`), configured with `CMAKE_C_COMPILER` and `CMAKE_C_FLAGS` (with the flags of the build type), and built into `build/testu01` as static, position-independent libraries. The library links them statically, and the installation puts them in `lib/testu01_gpu` for the users of a static library (the CMake package finds them there). With `-DTESTU01_GPU_BUILD_TESTU01=OFF`, or by default with `TestU01_ROOT` (its installation prefix, as a CMake or environment variable), CMake finds an installation of TestU01 (the layout of TestU01 or of the package libtestu01-0-dev of Debian and Ubuntu); OFF without `TestU01_ROOT` searches the usual prefixes (e.g. /usr and /usr/local). A CMake project uses the installed library by
+`TESTU01_GPU_BUILD_TESTU01` (default ON) builds probdist and mylib of TestU01 as an external project: the source archive of a fixed commit of TestU01-2009 (`TESTU01_GPU_TESTU01_URL`, which may name a local copy, checked by `TESTU01_GPU_TESTU01_SHA256`), configured with `CMAKE_C_COMPILER` and `CMAKE_C_FLAGS` (with the flags of the build type), and built into `build/testu01` as static, position-independent libraries. The library links them statically, and the installation puts them in `lib/testu01_gpu` for the users of a static library (the CMake package finds them there). With `-DTESTU01_GPU_BUILD_TESTU01=OFF`, CMake finds an installation of TestU01 (the layout of TestU01 or of the package libtestu01-0-dev of Debian and Ubuntu): at `TestU01_ROOT` (its installation prefix, as a CMake or environment variable) if it is given, else in the usual prefixes (e.g. /usr and /usr/local). `TestU01_ROOT` is ignored while `TESTU01_GPU_BUILD_TESTU01` is ON. A CMake project uses the installed library by
 
 ```cmake
 find_package(testu01_gpu REQUIRED)  # (CMAKE_PREFIX_PATH including the prefix of the installation)
