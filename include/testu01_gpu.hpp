@@ -1,38 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // testu01_gpu: the tests of TestU01 on a GPU by HIP (ROCm) or CUDA, with the instances of its batteries SmallCrush,
-// Crush and BigCrush, for a counter-based generator (a generator computing the output at any position of its sequence)
-// or a stateful one that can jump to any position. See README.md.
+// Crush and BigCrush, for a generator that can jump to any position of its sequence: a counter-based one (whose output
+// at any position is computed directly), or a stateful one with a jump (e.g. an LCG, or an F2-linear generator by its
+// characteristic polynomial). See README.md.
 //
 // Usage:
 //
 //   testu01_gpu::Generator gen(source);   // compiles the kernels with the generator, by hiprtc or NVRTC
-//   testu01_gpu::Params params{};          // the key, etc., as the source reads them
+//   testu01_gpu::State state{};            // the state at the position 0 (e.g. a key and a counter 0)
 //   testu01_gpu::Battery battery;          // the device memory, reused across the runs
 //   testu01_gpu::Options o;
 //   o.report = [](const testu01_gpu::Result &r) { std::cout << testu01_gpu::format(r) << std::endl; };
 //   const auto tests = testu01_gpu::suite_tests(testu01_gpu::Suite::kBigCrush);  // the instances of the tests
-//   const testu01_gpu::Summary s = battery.run(gen, params, tests, o);
+//   const testu01_gpu::Summary s = battery.run(gen, state, tests, o);
 //
-// The source of a counter-based generator defines, in the global namespace,
+// The source of the generator defines, in the global namespace,
 //
-//   __device__ inline void testu01_gpu_generate(const testu01_gpu::Params &p, uint64_t pos,
-//                                               uint32_t (&out)[testu01_gpu::kLanes])
+//   __device__ inline void testu01_gpu_jump(testu01_gpu::State &s, uint64_t n)
+//   __device__ inline void testu01_gpu_next(testu01_gpu::State &s, uint32_t (&out)[testu01_gpu::kLanes])
 //
-// writing the 32-bit outputs at the positions pos, pos + 1, ..., pos + kLanes - 1 of the sequence. That of a stateful
-// generator defines the macro TESTU01_GPU_STATEFUL and
-//
-//   __device__ inline void testu01_gpu_seek(const testu01_gpu::Params &p, uint64_t pos, testu01_gpu::State &s)
-//   __device__ inline void testu01_gpu_next(const testu01_gpu::Params &p, testu01_gpu::State &s,
-//                                           uint32_t (&out)[testu01_gpu::kLanes])
-//
-// seek sets the state s (kStateWords 64-bit words, as the source likes) to the position pos (a jump from the start of
-// the sequence of p), and next writes the outputs at the kLanes positions from that of s and moves s past them. Every
-// thread of a kernel seeks once, to the start of its share of consecutive positions, and calls next from there (most
-// kernels run 2^18 threads, so a share is about n / 2^18 outputs of a test of n outputs). The source
-// is compiled after the device code of the library, so it is inlined into the kernels; hiprtc and NVRTC have no
-// standard headers, but uint32_t, uint64_t, UINT32_C and UINT64_C are available. outputs() reads the sequence as the
-// kernels do, to check a generator against a reference implementation.
+// jump moves the state s (kStateWords 64-bit words, as the source likes) forward by n outputs, and next writes the
+// 32-bit outputs at the kLanes positions from that of s and moves s past them. Every thread of a kernel copies the
+// state at the position 0, jumps once to the start of its share of consecutive positions, and calls next from there
+// (most kernels run 2^18 threads, so a share is about n / 2^18 outputs of a test of n outputs); jump is called on the
+// state at the position 0 only. The source is compiled after the device code of the library, so it is inlined into the
+// kernels; hiprtc and NVRTC have no standard headers, but uint32_t, uint64_t, UINT32_C and UINT64_C are available.
+// outputs() reads the sequence as the kernels do, to check a generator against a reference implementation.
 #pragma once
 
 #include <cmath>
@@ -42,7 +36,7 @@
 #include <string>
 #include <vector>
 
-#include "testu01_gpu_params.hpp"
+#include "testu01_gpu_state.hpp"
 #include "testu01_gpu_tests.hpp"
 
 namespace testu01_gpu {
@@ -141,9 +135,9 @@ public:
     // Run the instances of the tests, in their order, on the sequence of the generator and the parameters. Every
     // test (and replication) takes the next range of consecutive positions from o.first, as TestU01 takes the
     // outputs of a single stream. The instances are checked by validate before any of them runs.
-    Summary run(const Generator& gen, const Params& params, const std::vector<TestParams>& tests, const Options& o);
+    Summary run(const Generator& gen, const State& state, const std::vector<TestParams>& tests, const Options& o);
     // Run the instances of o.suite, o.tests and o.scale.
-    Summary run(const Generator& gen, const Params& params, const Options& o);
+    Summary run(const Generator& gen, const State& state, const Options& o);
 
 private:
     struct Impl;
@@ -151,8 +145,8 @@ private:
 };
 
 // The count outputs of the sequence of the generator from the position first, read as the kernels read them: every
-// thread takes a share of them, seeking to its first position. For checking a generator against a reference
-// implementation (e.g. the seek of a stateful generator, at the positions where the shares start).
-std::vector<uint32_t> outputs(const Generator& gen, const Params& params, uint64_t first, size_t count);
+// thread takes a share of them, jumping to its first position. For checking a generator against a reference
+// implementation (e.g. the jumps of a stateful generator, to the positions where the shares start).
+std::vector<uint32_t> outputs(const Generator& gen, const State& state, uint64_t first, size_t count);
 
 }  // namespace testu01_gpu

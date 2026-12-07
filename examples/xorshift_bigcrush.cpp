@@ -6,7 +6,7 @@
 // phi has A^J = g(A) for g(t) = t^J mod phi (Cayley-Hamilton), so a jump of J steps is g(A) x, by the Horner scheme in
 // 128 steps of the generator. The program finds phi from the outputs (the Berlekamp-Massey algorithm), and tabulates
 // t^(d 2^(w j)) mod phi of the digits d in [1, 2^w) of the positions j of a 64-bit J in base 2^w (kDigitBits = w), put
-// into the source of the generator; a seek to the position J applies the polynomials of the nonzero digits of J, at
+// into the source of the generator; a jump to the position J applies the polynomials of the nonzero digits of J, at
 // most 64 / w of them. Before the tests, the outputs read by the kernels are checked against xorshift128 on the host.
 // xorshift128 is F2-linear, so it fails the tests of the linear complexity (MatrixRank of large matrices, LinearComp);
 // it fails MaxOft, ClosePairs (t = 5) and Permutation (r = 5) of BigCrush as well, as it does in TestU01 on a CPU.
@@ -27,11 +27,9 @@ constexpr int kPositions = (64 + kDigitBits - 1) / kDigitBits;
 constexpr int kDigits = (1 << kDigitBits) - 1;
 
 // the generator for the device, after the table kJump of the polynomials (the coefficient of t^i at the bit i % 32 of
-// the word i / 32; the digit d of the position j at (j kDigits + d - 1) 4): the parameters are the state (w[0..3]: x,
-// y, z, w, not all 0); the state of a thread is x | y << 32 (w[0]) and z | w << 32 (w[1])
+// the word i / 32; the digit d of the position j at (j kDigits + d - 1) 4): the state is x | y << 32 (w[0]) and
+// z | w << 32 (w[1]), not all 0
 const char kSource[] = R"(
-#define TESTU01_GPU_STATEFUL 1
-
 namespace xorshift {
 
 struct X {
@@ -64,27 +62,36 @@ __device__ inline X apply(const uint32_t *g, X x) {
 
 }  // namespace xorshift
 
-__device__ inline void testu01_gpu_seek(const testu01_gpu::Params &p, uint64_t pos, testu01_gpu::State &s) {
-    xorshift::X x = {p.w[0], p.w[1], p.w[2], p.w[3]};
-    for (int j = 0; pos; ++j, pos >>= kDigitBits) {
-        const unsigned d = static_cast<unsigned>(pos & ((1u << kDigitBits) - 1));
-        if (d) x = xorshift::apply(kJump + (j * kDigits + d - 1) * 4, x);
-    }
+namespace xorshift {
+
+__device__ inline X load(const testu01_gpu::State &s) {
+    return {static_cast<uint32_t>(s.w[0]), static_cast<uint32_t>(s.w[0] >> 32), static_cast<uint32_t>(s.w[1]),
+            static_cast<uint32_t>(s.w[1] >> 32)};
+}
+__device__ inline void store(testu01_gpu::State &s, const X &x) {
     s.w[0] = x.x | static_cast<uint64_t>(x.y) << 32;
     s.w[1] = x.z | static_cast<uint64_t>(x.w) << 32;
 }
 
-__device__ inline void testu01_gpu_next(const testu01_gpu::Params &, testu01_gpu::State &s,
-                                        uint32_t (&out)[testu01_gpu::kLanes]) {
-    xorshift::X x = {static_cast<uint32_t>(s.w[0]), static_cast<uint32_t>(s.w[0] >> 32),
-                     static_cast<uint32_t>(s.w[1]), static_cast<uint32_t>(s.w[1] >> 32)};
+}  // namespace xorshift
+
+__device__ inline void testu01_gpu_jump(testu01_gpu::State &s, uint64_t n) {
+    xorshift::X x = xorshift::load(s);
+    for (int j = 0; n; ++j, n >>= kDigitBits) {
+        const unsigned d = static_cast<unsigned>(n & ((1u << kDigitBits) - 1));
+        if (d) x = xorshift::apply(kJump + (j * kDigits + d - 1) * 4, x);
+    }
+    xorshift::store(s, x);
+}
+
+__device__ inline void testu01_gpu_next(testu01_gpu::State &s, uint32_t (&out)[testu01_gpu::kLanes]) {
+    xorshift::X x = xorshift::load(s);
 #pragma unroll
     for (int l = 0; l < testu01_gpu::kLanes; ++l) {
         xorshift::step(x);
         out[l] = x.w;
     }
-    s.w[0] = x.x | static_cast<uint64_t>(x.y) << 32;
-    s.w[1] = x.z | static_cast<uint64_t>(x.w) << 32;
+    xorshift::store(s, x);
 }
 )";
 
@@ -194,25 +201,26 @@ uint64_t splitmix64(uint64_t &x) {
     return z ^ (z >> 31);
 }
 
-testu01_gpu::Params params_of(uint64_t seed) {
+testu01_gpu::State state_of(uint64_t seed) {
     uint64_t x = seed;
-    testu01_gpu::Params p{};
+    testu01_gpu::State s{};
     do {
-        const uint64_t a = splitmix64(x), b = splitmix64(x);
-        p.w[0] = static_cast<uint32_t>(a), p.w[1] = static_cast<uint32_t>(a >> 32);
-        p.w[2] = static_cast<uint32_t>(b), p.w[3] = static_cast<uint32_t>(b >> 32);
-    } while (!(p.w[0] | p.w[1] | p.w[2] | p.w[3]));
-    return p;
+        s.w[0] = splitmix64(x);
+        s.w[1] = splitmix64(x);
+    } while (!(s.w[0] | s.w[1]));
+    return s;
 }
 
 // The outputs of the kernels against those of the host, from the start (stepped on the host) and from far, every digit
-// of the jumps nonzero (jumped on the host by t^J mod phi, of the binary method): every thread of the kernel seeks to
+// of the jumps nonzero (jumped on the host by t^J mod phi, of the binary method): every thread of the kernel jumps to
 // its share.
-void check(const Field &f, const testu01_gpu::Generator &gen, const testu01_gpu::Params &p) {
+void check(const Field &f, const testu01_gpu::Generator &gen, const testu01_gpu::State &s) {
     for (const uint64_t first : {UINT64_C(0), UINT64_C(0xfedcba9876543210), UINT64_C(0x0123456789abcdef)}) {
         const size_t count = (size_t(1) << 22) + 12347;
-        const std::vector<uint32_t> x = testu01_gpu::outputs(gen, p, first, count);
-        XorShift128 h = jump(f, {p.w[0], p.w[1], p.w[2], p.w[3]}, first);
+        const std::vector<uint32_t> x = testu01_gpu::outputs(gen, s, first, count);
+        const XorShift128 x0{static_cast<uint32_t>(s.w[0]), static_cast<uint32_t>(s.w[0] >> 32),
+                             static_cast<uint32_t>(s.w[1]), static_cast<uint32_t>(s.w[1] >> 32)};
+        XorShift128 h = jump(f, x0, first);
         for (size_t i = 0; i < count; ++i) {
             const uint32_t want = h.next();
             if (x[i] != want)
@@ -234,6 +242,6 @@ int main(int argc, char **argv) {
         std::cerr << std::format("error: {}\n", e.what());
         return 1;
     }
-    return example::main(argc, argv, src.c_str(), "xorshift", params_of,
-                         [&](const testu01_gpu::Generator &gen, const testu01_gpu::Params &p) { check(f, gen, p); });
+    return example::main(argc, argv, src.c_str(), "xorshift", state_of,
+                         [&](const testu01_gpu::Generator &gen, const testu01_gpu::State &s) { check(f, gen, s); });
 }

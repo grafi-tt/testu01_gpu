@@ -155,7 +155,7 @@ void cp_find(const Kernels& kn, CpBuffers& buf, const CpGrid& gr, long long np, 
 // The close pairs of the slab [lo, lo + w) of the first coordinate: its points and those of the margin
 // [lo - dlim, lo) below it (made again from the positions), and the pairs of a point of the slab; a slab of
 // too many points (a very uneven generator) is split.
-void cp_slab(const Kernels& kn, CpBuffers& buf, const CpGrid& gr, const Params& g, uint64_t base, long long n, int t,
+void cp_slab(const Kernels& kn, CpBuffers& buf, const CpGrid& gr, const State& g, uint64_t base, long long n, int t,
              uint64_t lo, uint64_t w) {
     const uint64_t span = w + gr.dlim;
     if (span > (UINT64_C(1) << 32) || w <= gr.dlim) throw TestFailure("ClosePairs: the memory budget is too small");
@@ -203,7 +203,7 @@ void sorted_parts(const Kernels& kn, Mem& m, long long n, int kbits, const Launc
     for (uint64_t part = 0; part < UINT64_C(1) << pb; ++part) sorted_part(kn, m, kbits, f, part_fn, pb, part);
 }
 
-long long collision_over(const Kernels& kn, Mem& m, const Tuples& tup, const Params& g, Counters& ctr, long long n) {
+long long collision_over(const Kernels& kn, Mem& m, const Tuples& tup, const State& g, Counters& ctr, long long n) {
     const uint64_t stride = tup.overlap ? Counters::stride(n, 1, 0, tup.t - 1) : Counters::stride(n, tup.t, 0),
                    base = ctr.take(stride);
     const int pb = m.hash.prepare(n);
@@ -215,7 +215,7 @@ long long collision_over(const Kernels& kn, Mem& m, const Tuples& tup, const Par
     return m.hash.collisions();
 }
 
-long long birthday_spacings(const Kernels& kn, Mem& m, const Tuples& tup, const Params& g, Counters& ctr, long long n) {
+long long birthday_spacings(const Kernels& kn, Mem& m, const Tuples& tup, const State& g, Counters& ctr, long long n) {
     const uint64_t stride = Counters::stride(n, tup.t, 0), base = ctr.take(stride);
     const Launch pts = [&](const Sink& sk) { launch(kn.points, kBlocks, kThreads, 0, tup, g, base, stride, n, sk); };
     const long long cap = m.key_cap();
@@ -278,7 +278,7 @@ long long birthday_spacings(const Kernels& kn, Mem& m, const Tuples& tup, const 
     return eq;
 }
 
-std::vector<uint32_t> close_pairs(const Kernels& kn, Mem& m, const Params& g, Counters& ctr, long long n, int t,
+std::vector<uint32_t> close_pairs(const Kernels& kn, Mem& m, const State& g, Counters& ctr, long long n, int t,
                                   int mm) {
     const long long nc = n * t;
     const uint64_t base = ctr.take(Counters::stride(nc, 1, 0));

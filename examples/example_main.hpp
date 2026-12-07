@@ -46,11 +46,11 @@ template <typename T> T number(std::string_view a) {
     return v;
 }
 
-// Run the tests of the command line on the generator of source (named name) with the parameters of the seed, after
-// check(gen, params) if set (throwing for a generator not as expected). The exit status of main.
+// Run the tests of the command line on the generator of source (named name) from the state of the seed, after
+// check(gen, state) if set (throwing for a generator not as expected). The exit status of main.
 inline int main(int argc, char **argv, const char *source, const char *name,
-                const std::function<testu01_gpu::Params(uint64_t seed)> &params_of,
-                const std::function<void(const testu01_gpu::Generator &, const testu01_gpu::Params &)> &check = {}) {
+                const std::function<testu01_gpu::State(uint64_t seed)> &state_of,
+                const std::function<void(const testu01_gpu::Generator &, const testu01_gpu::State &)> &check = {}) {
     try {
         const std::vector<std::string_view> args(argv + 1, argv + argc);
         const uint64_t seed = args.size() > 0 ? number<uint64_t>(args[0]) : 1;
@@ -83,10 +83,10 @@ inline int main(int argc, char **argv, const char *source, const char *name,
         if (hipSetDeviceFlags(hipDeviceScheduleBlockingSync) != hipSuccess) std::cerr << "warning: hipSetDeviceFlags failed\n";
 #endif
         const testu01_gpu::Generator gen(source, name);
-        const testu01_gpu::Params params = params_of(seed);
-        if (check) check(gen, params);
+        const testu01_gpu::State state = state_of(seed);
+        if (check) check(gen, state);
         testu01_gpu::Battery battery;
-        const testu01_gpu::Summary s = battery.run(gen, params, tests, o);
+        const testu01_gpu::Summary s = battery.run(gen, state, tests, o);
         std::cout << std::format("summary\tmin_p={:.3g}\tmax_p={:.6g}\tflagged={}\n", s.min_p, s.max_p, s.flagged);
         return 0;
     } catch (const std::exception &e) {

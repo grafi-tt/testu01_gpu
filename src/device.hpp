@@ -2,8 +2,8 @@
 //
 // The device code of testu01_gpu: the tests as state machines over the outputs, and the kernels. The
 // library compiles it at run time by hiprtc (or NVRTC for CUDA), followed by the source of the generator (see Generator
-// in testu01_gpu.hpp), which defines testu01_gpu_seek and testu01_gpu_next (or testu01_gpu_generate of a counter-based
-// generator); so the generator is inlined into the kernels as
+// in testu01_gpu.hpp), which defines testu01_gpu_jump and testu01_gpu_next; so the generator is inlined into the
+// kernels as
 // straight-line code. The library includes this file too, for the parameters of the kernels (the
 // structs); the device functions and the kernels are compiled only at run time (TESTU01_GPU_RTC).
 #pragma once
@@ -14,19 +14,14 @@
 #include <hip/hip_runtime.h>
 #endif
 
-#include "testu01_gpu_params.hpp"
+#include "testu01_gpu_state.hpp"
 
 #ifdef TESTU01_GPU_RTC
-// The generator, defined by its source after this file. The kernels read it as a stateful generator: a thread puts
-// its state at a position (seek), and takes the outputs from there by kLanes (next). A counter-based generator defines
-// testu01_gpu_generate, the outputs at the kLanes consecutive positions pos, pos + 1, ... of the sequence of the
-// parameters p, from which the library defines seek and next (the position as the state, after the source, unless it
-// defines TESTU01_GPU_STATEFUL).
-__device__ inline void testu01_gpu_generate(const testu01_gpu::Params& p, uint64_t pos,
-                                            uint32_t (&out)[testu01_gpu::kLanes]);
-__device__ inline void testu01_gpu_seek(const testu01_gpu::Params& p, uint64_t pos, testu01_gpu::State& s);
-__device__ inline void testu01_gpu_next(const testu01_gpu::Params& p, testu01_gpu::State& s,
-                                        uint32_t (&out)[testu01_gpu::kLanes]);
+// The generator, defined by its source after this file: jump moves the state s forward by n outputs (the library calls
+// it on the state at the position 0 only), and next writes the outputs at the kLanes positions from that of s, moving s
+// past them.
+__device__ inline void testu01_gpu_jump(testu01_gpu::State& s, uint64_t n);
+__device__ inline void testu01_gpu_next(testu01_gpu::State& s, uint32_t (&out)[testu01_gpu::kLanes]);
 #endif
 
 namespace testu01_gpu {
@@ -35,13 +30,12 @@ namespace detail {
 constexpr int kThreads = 256;  // threads per block
 
 #ifdef TESTU01_GPU_RTC
-// The outputs of the sequence of g from a position, by kLanes: a thread seeks once (a jump of a stateful generator)
-// and reads on from there.
+// The outputs of the sequence of the state g (at the position 0) from a position, by kLanes: a thread jumps once, and
+// reads on from there.
 struct Stream {
-    const Params& g;
     State s;
-    __device__ Stream(const Params& g, uint64_t pos) : g(g) { testu01_gpu_seek(g, pos, s); }
-    __device__ void next(uint32_t (&o)[kLanes]) { testu01_gpu_next(g, s, o); }
+    __device__ Stream(const State& g, uint64_t pos) : s(g) { testu01_gpu_jump(s, pos); }
+    __device__ void next(uint32_t (&o)[kLanes]) { testu01_gpu_next(s, o); }
 };
 
 // The outputs of a stream one by one (for the readers taking them in pieces of other lengths).
@@ -49,7 +43,7 @@ struct Reader {
     Stream st;
     uint32_t o[kLanes];
     int at = kLanes;
-    __device__ Reader(const Params& g, uint64_t pos) : st(g, pos) {}
+    __device__ Reader(const State& g, uint64_t pos) : st(g, pos) {}
     __device__ uint32_t get() {
         if (at == kLanes) {
             st.next(o);
@@ -61,7 +55,7 @@ struct Reader {
 
 // f(x) of the count outputs from the position pos
 template <class F>
-__device__ void each_output(const Params& g, uint64_t pos, long long count, F&& f) {
+__device__ void each_output(const State& g, uint64_t pos, long long count, F&& f) {
     if (count <= 0) return;
     Stream st(g, pos);
     for (long long q0 = 0; q0 < count; q0 += kLanes) {
@@ -480,7 +474,7 @@ extern "C" __global__ void kinsert(const unsigned long long* a, long long n, Has
 // So the threads use consecutive pieces of a single stream from base, as TestU01 uses a single stream.
 // A thread needing more than stride counters sets overrun, and stops.
 template <class T>
-__device__ void test_body(const T& test, const Params& g, uint64_t base, uint64_t stride, long long n,
+__device__ void test_body(const T& test, const State& g, uint64_t base, uint64_t stride, long long n,
                           unsigned long long* ghist, int nbins, int lds, int* overrun) {
     extern __shared__ unsigned sh[];
     if (lds) {
@@ -524,11 +518,11 @@ __device__ void test_body(const T& test, const Params& g, uint64_t base, uint64_
     }
 }
 
-#define TESTU01_GPU_TEST_KERNEL(name, T)                                                                          \
-    extern "C" __global__ void __launch_bounds__(kThreads)                                                        \
-        name(T test, Params g, uint64_t base, uint64_t stride, long long n, unsigned long long* ghist, int nbins, \
-             int lds, int* overrun) {                                                                             \
-        test_body(test, g, base, stride, n, ghist, nbins, lds, overrun);                                          \
+#define TESTU01_GPU_TEST_KERNEL(name, T)                                                                         \
+    extern "C" __global__ void __launch_bounds__(kThreads)                                                       \
+        name(T test, State g, uint64_t base, uint64_t stride, long long n, unsigned long long* ghist, int nbins, \
+             int lds, int* overrun) {                                                                            \
+        test_body(test, g, base, stride, n, ghist, nbins, lds, overrun);                                         \
     }
 TESTU01_GPU_TEST_KERNEL(ktest_poker, Poker)
 TESTU01_GPU_TEST_KERNEL(ktest_coupon, Coupon)
@@ -551,7 +545,7 @@ TESTU01_GPU_TEST_KERNEL(ktest_matrank, MatRank)
 // H, the number of steps +1, (L + S) / 2; M, the maximum of S; J, 2 times the number of odd steps with
 // S > 0; R, the number of returns to 0; C, the number of sign changes (at the odd steps). Every thread
 // makes its share of the walks from its counters from base + tid * stride.
-extern "C" __global__ void __launch_bounds__(kThreads) kwalk(Params g, uint64_t base, uint64_t stride, long long n,
+extern "C" __global__ void __launch_bounds__(kThreads) kwalk(State g, uint64_t base, uint64_t stride, long long n,
                                                              int r, int s, int L, unsigned long long* hist, int lds) {
     extern __shared__ unsigned sh[];
     const int nb = 5 * (L + 1);
@@ -614,7 +608,7 @@ extern "C" __global__ void __launch_bounds__(kThreads) kwalk(Params g, uint64_t 
 // density at the points i * hstep (i < ntab); MaxOft (mode 2), the maximum of t values, of F(x) = x^t (as the
 // histogram of ktest_maxoft, for the same counters: the same observations).
 extern "C" __global__ void __launch_bounds__(kThreads)
-    kuniform(int mode, int r, int t, Params g, uint64_t base, uint64_t stride, long long n, const double* tab, int ntab,
+    kuniform(int mode, int r, int t, State g, uint64_t base, uint64_t stride, long long n, const double* tab, int ntab,
              double hstep, Sink sk) {
     const long long nthreads = static_cast<long long>(gridDim.x) * kThreads;
     const long long tid = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x;
@@ -680,7 +674,7 @@ extern "C" __global__ void __launch_bounds__(kThreads)
 // the values (x << r) >> (32 - s) (most significant first) of the single sequence from start: the bits of
 // the values [0, n) against those d later (the value n is read too); every thread adds that of its share.
 extern "C" __global__ void __launch_bounds__(kThreads)
-    kautocor(Params g, uint64_t start, long long n, int r, int s, int d, unsigned long long* cnt) {
+    kautocor(State g, uint64_t start, long long n, int r, int s, int d, unsigned long long* cnt) {
     TESTU01_GPU_SHARE(n);
     if (a == e) return;
     unsigned long long c = 0;
@@ -707,7 +701,7 @@ extern "C" __global__ void __launch_bounds__(kThreads)
 // SampleCorr (svaria_SampleCorr): the sum over i in [k, n) of u_{i-k} u_i - 1/4 of the values
 // u = (x << r) / 2^32 of the single sequence from start; every thread adds that of its share of i.
 extern "C" __global__ void __launch_bounds__(kThreads)
-    ksamplecorr(Params g, uint64_t start, long long n, int r, int k, double* sum) {
+    ksamplecorr(State g, uint64_t start, long long n, int r, int k, double* sum) {
     TESTU01_GPU_SHARE(n);
     const long long a0 = max(a, static_cast<long long>(k));
     if (a0 >= e) return;
@@ -738,7 +732,7 @@ extern "C" __global__ void __launch_bounds__(kThreads)
 // ending in its share of the values (from k bits before it, to know their lengths up to k), by their
 // length lumped at k: cnt[0..k-1] for the runs of 0s, cnt[k..2k-1] of 1s.
 extern "C" __global__ void __launch_bounds__(kThreads)
-    kbitrun(Params g, uint64_t start, long long n, int r, int s, int k, unsigned long long* cnt) {
+    kbitrun(State g, uint64_t start, long long n, int r, int s, int k, unsigned long long* cnt) {
     TESTU01_GPU_SHARE(n);
     if (a == e) return;
     const long long back = (k + s - 1) / s + 1;
@@ -791,7 +785,7 @@ __device__ inline RunSummary combine(const RunSummary& x, const RunSummary& y) {
     return z;
 }
 extern "C" __global__ void __launch_bounds__(kThreads)
-    klonghead(Params g, uint64_t start, long long K, int r, int s, long long* longest) {
+    klonghead(State g, uint64_t start, long long K, int r, int s, long long* longest) {
     __shared__ RunSummary sh[kThreads];
     const long long blk = blockIdx.x, t = threadIdx.x;
     const long long a = t * (K / kThreads) + min(t, K % kThreads), e = a + K / kThreads + (t < K % kThreads);
@@ -831,7 +825,7 @@ extern "C" __global__ void __launch_bounds__(kThreads)
 // cnt1. Every thread takes the tuples starting in its share of the positions: the values from a to n, and
 // those wrapped to the first ones.
 extern "C" __global__ void __launch_bounds__(kThreads)
-    kserial(Params g, uint64_t start, long long n, int r, int b, int t, unsigned* cnt, unsigned* cnt1) {
+    kserial(State g, uint64_t start, long long n, int r, int b, int t, unsigned* cnt, unsigned* cnt1) {
     TESTU01_GPU_SHARE(n);
     if (a == e) return;
     const uint64_t mask = (UINT64_C(1) << (b * t)) - 1, mask1 = (UINT64_C(1) << (b * (t - 1))) - 1;
@@ -853,7 +847,7 @@ extern "C" __global__ void __launch_bounds__(kThreads)
 // t non-overlapping values u = (x << r) / 2^32, numbered as smultin_GenerCellPermut; the points of n cells
 // from the counters of every thread are put into the sink
 extern "C" __global__ void __launch_bounds__(kThreads)
-    kperm_points(int r, int t, Params g, uint64_t base, uint64_t stride, long long n, Sink sk) {
+    kperm_points(int r, int t, State g, uint64_t base, uint64_t stride, long long n, Sink sk) {
     const long long nthreads = static_cast<long long>(gridDim.x) * kThreads;
     const long long tid = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x;
     const long long quota = n / nthreads + (tid < n % nthreads);
@@ -893,7 +887,7 @@ extern "C" __global__ void __launch_bounds__(kThreads)
 // and starts 7 values before it (where it can) to know the length of a run ending in it (lumped at 6), so
 // the counts are exactly those of the single sequence. cnt[0..5]: the runs of length 1..6+.
 extern "C" __global__ void __launch_bounds__(kThreads)
-    krun(Params g, uint64_t start, long long n, int r, int up, unsigned long long* cnt) {
+    krun(State g, uint64_t start, long long n, int r, int up, unsigned long long* cnt) {
     const long long nthreads = static_cast<long long>(gridDim.x) * kThreads;
     const long long tid = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x;
     const uint64_t a = start + tid * (n / nthreads) + min(tid, n % nthreads),
@@ -927,7 +921,7 @@ extern "C" __global__ void __launch_bounds__(kThreads)
 // base + tid * stride (the stride covers the values of its points), and puts them into the sink (in the
 // order of the threads).
 extern "C" __global__ void __launch_bounds__(kThreads)
-    kpoints(Tuples tup, Params g, uint64_t base, uint64_t stride, long long n, Sink sk) {
+    kpoints(Tuples tup, State g, uint64_t base, uint64_t stride, long long n, Sink sk) {
     const long long nthreads = static_cast<long long>(gridDim.x) * kThreads;
     const long long tid = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x;
     const long long quota = n / nthreads + (tid < n % nthreads);
@@ -955,7 +949,7 @@ extern "C" __global__ void __launch_bounds__(kThreads)
 // of them in order takes vpr values from base + j vpr, c = k / s values of s bits (x << r) >> (32 - s) and
 // one more of b = k % s bits if b > 0); every thread fills its share of the rows
 extern "C" __global__ void __launch_bounds__(kThreads)
-    kmat_fill(Params g, uint64_t base, long long rows, int r, int s, int k, int W, unsigned long long* out) {
+    kmat_fill(State g, uint64_t base, long long rows, int r, int s, int k, int W, unsigned long long* out) {
     const int c = k / s, b = k % s, vpr = c + (b > 0);
     TESTU01_GPU_SHARE(rows);
     if (a == e) return;
@@ -1033,7 +1027,7 @@ extern "C" __global__ void __launch_bounds__(kThreads)
 // low bits up (block = sBits % 2^L, then sBits /= 2^L). Every thread takes its share of the values (s > L) or of
 // the blocks.
 extern "C" __global__ void __launch_bounds__(kThreads)
-    kappear(Params g, uint64_t base, long long n, int r, int s, int L, int ibits, Sink sk) {
+    kappear(State g, uint64_t base, long long n, int r, int s, int L, int ibits, Sink sk) {
     if (s > L) {
         const int per = s / L;
         const long long nv = (n + per - 1) / per;
@@ -1080,7 +1074,7 @@ extern "C" __global__ void kspacings(const unsigned long long* y, long long n, H
 // (the strings of s bits (x << r) >> (32 - s), the most significant bit first; the bits beyond n are
 // dropped), as 1.0 for a 1 and -1.0 for a 0, to bits[q * n + i]. Every thread takes its share of the values.
 extern "C" __global__ void __launch_bounds__(kThreads)
-    kfourier_bits(Params g, uint64_t base, long long nseq, int kall, int n, int r, int s, double* bits) {
+    kfourier_bits(State g, uint64_t base, long long nseq, int kall, int n, int r, int s, double* bits) {
     TESTU01_GPU_SHARE(nseq * kall);
     if (a == e) return;
     double* row = bits + a / kall * n;
@@ -1114,7 +1108,7 @@ extern "C" __global__ void kfourier_acc(const double* f, long long nseq, int n, 
 
 // the count consecutive outputs from the position base of the sequence, to out
 extern "C" __global__ void __launch_bounds__(kThreads)
-    kcp_outputs(Params g, uint64_t base, long long count, uint32_t* out) {
+    kcp_outputs(State g, uint64_t base, long long count, uint32_t* out) {
     TESTU01_GPU_SHARE(count);
     uint32_t* p = out + a;
     each_output(g, base + a, e - a, [&](uint32_t x) { *p++ = x; });
@@ -1124,7 +1118,7 @@ extern "C" __global__ void __launch_bounds__(kThreads)
 // coordinate is in [lo, lo + span) of the torus, appended to out (up to cap points; count counts all).
 // ClosePairs takes the points by slabs of the first coordinate this way, when they don't fit in memory.
 extern "C" __global__ void __launch_bounds__(kThreads)
-    kcp_slab(Params g, uint64_t base, long long n, int t, uint32_t lo, uint64_t span, uint32_t* out,
+    kcp_slab(State g, uint64_t base, long long n, int t, uint32_t lo, uint64_t span, uint32_t* out,
              unsigned long long* count, long long cap) {
     TESTU01_GPU_SHARE(n);
     if (a == e) return;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The run-time compilation of the kernels: the device code (device.hpp) followed by the source of the generator (and
-// the stateful functions of a counter-based one), compiled by hiprtc (or NVRTC) for the current device and loaded as a
+// The run-time compilation of the kernels: the device code (device.hpp) followed by the source of the generator,
+// compiled by hiprtc (or NVRTC) for the current device and loaded as a
 // module (Generator::Impl of jit.hpp).
 #include "jit.hpp"
 
@@ -14,31 +14,16 @@ namespace testu01_gpu {
 
 namespace {
 
-// the sources of device.hpp and testu01_gpu_params.hpp, embedded by the build as raw string literals
+// the sources of device.hpp and testu01_gpu_state.hpp, embedded by the build as raw string literals
 constexpr char kDeviceSource[] =
 #include "device.inc"
     ;
-constexpr char kParamsSource[] =
-#include "params.inc"
+constexpr char kStateSource[] =
+#include "state.inc"
     ;
 
-// after the source: a counter-based generator (without TESTU01_GPU_STATEFUL) read as a stateful one, of the position
-// as the state
-constexpr char kCounterSource[] = R"(
-#ifndef TESTU01_GPU_STATEFUL
-__device__ inline void testu01_gpu_seek(const testu01_gpu::Params&, uint64_t pos, testu01_gpu::State& s) {
-    s.w[0] = pos;
-}
-__device__ inline void testu01_gpu_next(const testu01_gpu::Params& p, testu01_gpu::State& s,
-                                        uint32_t (&out)[testu01_gpu::kLanes]) {
-    testu01_gpu_generate(p, s.w[0], out);
-    s.w[0] += testu01_gpu::kLanes;
-}
-#endif
-)";
-
 #ifdef TESTU01_GPU_CUDA
-// NVRTC: the program of the source (with the header testu01_gpu_params.hpp) compiled for the current device, as
+// NVRTC: the program of the source (with the header testu01_gpu_state.hpp) compiled for the current device, as
 // a CUBIN for its architecture if NVRTC supports it, else as the PTX of the newest architecture below it (which
 // the driver compiles when loading it)
 std::vector<char> compile_program(const std::string& src) {
@@ -63,7 +48,7 @@ std::vector<char> compile_program(const std::string& src) {
     const bool cubin = use == want;
     const std::string arch = std::format("--gpu-architecture={}{}", cubin ? "sm_" : "compute_", use);
     const char* opts[] = {arch.c_str(), "--std=c++17"};
-    const char *headers[] = {kParamsSource}, *include_names[] = {"testu01_gpu_params.hpp"};
+    const char *headers[] = {kStateSource}, *include_names[] = {"testu01_gpu_state.hpp"};
     nvrtcProgram prog;
     rtc(nvrtcCreateProgram(&prog, src.c_str(), "device.hpp", 1, headers, include_names), "nvrtcCreateProgram");
     const nvrtcResult r = nvrtcCompileProgram(prog, 2, opts);
@@ -90,7 +75,7 @@ std::vector<char> compile_program(const std::string& src) {
     return code;
 }
 #else
-// hiprtc: the program of the source (with the header testu01_gpu_params.hpp) compiled for the current device
+// hiprtc: the program of the source (with the header testu01_gpu_state.hpp) compiled for the current device
 std::vector<char> compile_program(const std::string& src) {
     const auto rtc = [](hiprtcResult r, std::string_view what) {
         if (r != HIPRTC_SUCCESS) throw std::runtime_error(std::format("{}: {}", what, hiprtcGetErrorString(r)));
@@ -101,7 +86,7 @@ std::vector<char> compile_program(const std::string& src) {
     CK(hipGetDeviceProperties(&prop, dev));
     const std::string arch = std::format("--offload-arch={}", std::string_view(prop.gcnArchName));
     const char* opts[] = {arch.c_str(), "-O3", "-std=c++17"};
-    const char *headers[] = {kParamsSource}, *include_names[] = {"testu01_gpu_params.hpp"};
+    const char *headers[] = {kStateSource}, *include_names[] = {"testu01_gpu_state.hpp"};
     hiprtcProgram prog;
     rtc(hiprtcCreateProgram(&prog, src.c_str(), "device.hpp", 1, headers, include_names), "hiprtcCreateProgram");
     const hiprtcResult r = hiprtcCompileProgram(prog, 3, opts);
@@ -125,9 +110,7 @@ std::vector<char> compile_program(const std::string& src) {
 }  // namespace
 
 Generator::Impl::Impl(const std::string& source, const std::string& name) {
-    const std::string src =
-        std::format("{}\n#line 1 \"{}\"\n{}\n#line 1 \"testu01_gpu_counter\"{}", std::string_view(kDeviceSource), name,
-                    source, std::string_view(kCounterSource));
+    const std::string src = std::format("{}\n#line 1 \"{}\"\n{}", std::string_view(kDeviceSource), name, source);
     const std::vector<char> code = compile_program(src);
 #ifdef TESTU01_GPU_CUDA
     CK(cudaFree(nullptr));  // the primary context of the device, current for the driver API

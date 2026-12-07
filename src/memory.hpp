@@ -280,13 +280,13 @@ void sorted_parts(const Kernels& kn, Mem& m, long long n, int kbits, const Launc
 // CollisionOver (and sknuth_Collision, with non-overlapping points): the number of collisions of n overlapping
 // (or non-overlapping) points in 2^(b * t) cells (the points are made again for every pass of the hash table, which is
 // cheaper than storing them; no memory grows with n)
-long long collision_over(const Kernels& kn, Mem& m, const Tuples& tup, const Params& g, Counters& ctr, long long n);
+long long collision_over(const Kernels& kn, Mem& m, const Tuples& tup, const State& g, Counters& ctr, long long n);
 
 // BirthdaySpacings: the number of collisions among the spacings of n sorted points of b * t bits. If the
 // points don't fit in the memory, they are sorted by the parts of their top bits (made again for every
 // part), and their spacings (hashed) go to buckets on the host by the top bits of their hashes, whose
 // collisions are counted one bucket at a time.
-long long birthday_spacings(const Kernels& kn, Mem& m, const Tuples& tup, const Params& g, Counters& ctr, long long n);
+long long birthday_spacings(const Kernels& kn, Mem& m, const Tuples& tup, const State& g, Counters& ctr, long long n);
 
 // ClosePairs: the sorted distances (in units of 2^-32) of the close pairs of n points of t coordinates
 // (consecutive outputs from the next counters) in the torus, with the maximum norm. TestU01 collects
@@ -296,8 +296,7 @@ long long birthday_spacings(const Kernels& kn, Mem& m, const Tuples& tup, const 
 // enlarged if fewer than m are found (or reduced if more than kCap are, for a very bad generator). If the
 // points don't fit in the memory, they are taken by slabs of their first coordinate (see cp_slab); the
 // pairs found are the same.
-std::vector<uint32_t> close_pairs(const Kernels& kn, Mem& m, const Params& g, Counters& ctr, long long n, int t,
-                                  int mm);
+std::vector<uint32_t> close_pairs(const Kernels& kn, Mem& m, const State& g, Counters& ctr, long long n, int t, int mm);
 
 // The sum of the terms of the Anderson-Darling statistic of TestU01 of the c sorted keys k (u = (k + 1/2) / 2^64) of
 // the ranks off + 1, ..., off + c among n, on GPU (for the fast mode).
@@ -309,7 +308,7 @@ double appear_terms_sum(const unsigned long long* k, long long c, int ibits, lon
 // The counts of n observations of the test in nbins categories, from the next counters; an observation
 // takes values of the mean and the variance var (for the stride of the threads).
 template <class T>
-std::vector<unsigned long long> histogram(const Kernels& kn, const T& test, const Params& g, Counters& ctr, long long n,
+std::vector<unsigned long long> histogram(const Kernels& kn, const T& test, const State& g, Counters& ctr, long long n,
                                           int nbins, double mean, double var, int extra = 0) {
     unsigned long long* d_hist;
     int* d_overrun;

@@ -92,7 +92,7 @@ endif()
 
 # the device code and the parameters header, embedded into the library as raw string literals
 set(gen ${CMAKE_CURRENT_BINARY_DIR}/generated)
-foreach(pair "src/device.hpp;device.inc" "include/testu01_gpu_params.hpp;params.inc")
+foreach(pair "src/device.hpp;device.inc" "include/testu01_gpu_state.hpp;state.inc")
   list(GET pair 0 in)
   list(GET pair 1 out)
   add_custom_command(
@@ -109,7 +109,7 @@ endforeach()
 set(sources src/testu01_gpu.hip src/jit.hip src/memory.hip src/statistics.cpp src/batteries.cpp
             src/test_text.cpp)
 set_source_files_properties(${sources} PROPERTIES LANGUAGE ${gpu_lang})
-add_library(testu01_gpu ${sources} ${gen}/device.inc ${gen}/params.inc)
+add_library(testu01_gpu ${sources} ${gen}/device.inc ${gen}/state.inc)
 add_library(testu01_gpu::testu01_gpu ALIAS testu01_gpu)
 # the host code is C++20 (std::format); the header needs only C++17 of its users
 target_compile_features(testu01_gpu PUBLIC cxx_std_17)
@@ -169,7 +169,7 @@ install(
 )
 install(
   FILES include/testu01_gpu.hpp
-        include/testu01_gpu_params.hpp
+        include/testu01_gpu_state.hpp
         include/testu01_gpu_tests.hpp
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )

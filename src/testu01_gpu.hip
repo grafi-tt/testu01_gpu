@@ -112,7 +112,7 @@ std::vector<double> binomial(int L, double p) {
 // function run per test, of its instance.
 class Session {
 public:
-    Session(const Kernels& kn, Mem& mem, const Params& g, const Options& o)
+    Session(const Kernels& kn, Mem& mem, const State& g, const Options& o)
         : kn(kn), mem(mem), g(g), o(o), ctr(o.first) {}
 
     // the instance run next, named in its results (its test and parameters, as to_string)
@@ -175,7 +175,7 @@ private:
 
     const Kernels& kn;
     Mem& mem;
-    const Params& g;
+    const State& g;
     const Options& o;
     Counters ctr;
     std::string_view test_;  // the instance run (begin)
@@ -1234,7 +1234,7 @@ Battery::~Battery() = default;
 
 // Run the instances of the tests on the sequence of the generator and the parameters g. Every test and replication
 // takes the next range of positions.
-Summary Battery::run(const Generator& gen, const Params& g, const std::vector<TestParams>& tests, const Options& o) {
+Summary Battery::run(const Generator& gen, const State& g, const std::vector<TestParams>& tests, const Options& o) {
     for (const TestParams& t : tests) validate(t);
     Mem& mem = impl_->mem;
     if (o.memory != mem.budget) {  // the memory of another budget
@@ -1252,16 +1252,16 @@ Summary Battery::run(const Generator& gen, const Params& g, const std::vector<Te
     return s.sum;
 }
 
-Summary Battery::run(const Generator& gen, const Params& g, const Options& o) {
+Summary Battery::run(const Generator& gen, const State& g, const Options& o) {
     return run(gen, g, select_tests(suite_tests(o.suite, o.scale), o.tests), o);
 }
 
-std::vector<uint32_t> outputs(const Generator& gen, const Params& params, uint64_t first, size_t count) {
+std::vector<uint32_t> outputs(const Generator& gen, const State& state, uint64_t first, size_t count) {
     std::vector<uint32_t> x(count);
     if (count == 0) return x;
     uint32_t* d_out;
     CK(gpuMalloc(reinterpret_cast<void**>(&d_out), sizeof(uint32_t) * count));
-    launch(gen.impl().cp_outputs, kBlocks, kThreads, 0, params, first, static_cast<long long>(count), d_out);
+    launch(gen.impl().cp_outputs, kBlocks, kThreads, 0, state, first, static_cast<long long>(count), d_out);
     const auto copied = gpuMemcpy(x.data(), d_out, sizeof(uint32_t) * count, gpuMemcpyDeviceToHost);
     (void)gpuFree(d_out);
     CK(copied);

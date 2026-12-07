@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The parameters of a generator for testu01_gpu, shared by the host and the device code.
+// The state of a generator for testu01_gpu, shared by the host and the device code.
 // The file is included by the host code, as well as the device code which is compiled by hiprtc or NVRTC.
 #pragma once
 
@@ -26,24 +26,16 @@ typedef unsigned long long uint64_t;
 
 namespace testu01_gpu {
 
-//! the outputs generated at once by a thread: testu01_gpu_generate writes those of kLanes consecutive positions
+//! the outputs generated at once by a thread: testu01_gpu_next writes those of kLanes consecutive positions
 constexpr int kLanes = 16;
 
-//! the words of the parameters of a generator (e.g. its key, or the selection of its streams)
-constexpr int kParamWords = 32;
+//! the words of the state of a generator
+constexpr int kStateWords = 16;
 
 /**
- * @brief The parameters of a generator, passed to every kernel by value.
- */
-struct Params {
-    uint32_t w[kParamWords];
-};
-
-//! the words of the state of a stateful generator
-constexpr int kStateWords = 8;
-
-/**
- * @brief The state of a stateful generator in a thread (its words as the source uses them, e.g. a 128-bit LCG state).
+ * @brief The state of a generator (its words as the source uses them: e.g. a key and a counter, or the state of an LCG
+ * and its increment). The state at the position 0 is given to the tests, and passed to every kernel by value; every
+ * thread copies it and jumps to its first position.
  */
 struct State {
     uint64_t w[kStateWords];
