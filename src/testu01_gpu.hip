@@ -97,10 +97,6 @@ bool wanted(const Options& o, std::string_view t) {
     return std::format(",{},", o.tests).find(std::format(",{},", t)) != std::string::npos;
 }
 
-double seconds_since(std::chrono::steady_clock::time_point t0) {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-}
-
 // the tuples of t values of b bits (of the values x << r), overlapping or not
 Tuples tuples(int r, int b, int t, int overlap) {
     return Tuples{r, b, t, overlap, b * t == 64 ? ~UINT64_C(0) : (UINT64_C(1) << (b * t)) - 1};
@@ -173,13 +169,17 @@ public:
     Summary sum;
 
 private:
+    // the time of an instance of a test, reported with its statistics: from start_timer, called at its start
+    void start_timer() { t0_ = std::chrono::steady_clock::now(); }
+    double seconds() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0_).count(); }
+
     long long scaled(double n) const { return static_cast<long long>(n * o.scale); }
-    void emit(const char* name, const std::string& params, Stat kind, double stat, double p, double z, double sec,
-              long df = 0, double mean = 0);
-    void report(const char* name, const std::string& params, Chi2 c, double sec);
-    void report_normal(const char* name, const std::string& params, double z, double sec);
-    void report_poisson(const char* name, const std::string& params, long long obs, double mean, double sec);
-    void report_ad(const char* name, const std::string& params, double a2, double p, double sec);
+    void emit(const char* name, const std::string& params, Stat kind, double stat, double p, double z, long df = 0,
+              double mean = 0);
+    void report(const char* name, const std::string& params, Chi2 c);
+    void report_normal(const char* name, const std::string& params, double z);
+    void report_poisson(const char* name, const std::string& params, long long obs, double mean);
+    void report_ad(const char* name, const std::string& params, double a2, double p);
     std::pair<double, double> ad_sorted(long long n, const Launch& f);
 
     const Kernels& kn;
@@ -188,38 +188,39 @@ private:
     const Options& o;
     const size_t bat;  // the battery, the index of PerSuite
     Counters ctr;
+    std::chrono::steady_clock::time_point t0_ = std::chrono::steady_clock::now();
 };
 
 // the statistic and its p-value, reported (and added to the summary)
-void Session::emit(const char* name, const std::string& params, Stat kind, double stat, double p, double z, double sec,
-                   long df, double mean) {
+void Session::emit(const char* name, const std::string& params, Stat kind, double stat, double p, double z, long df,
+                   double mean) {
     sum.add(p, z);
-    if (o.report) o.report(Result{name, params, kind, stat, mean, df, p, z, sec});
+    if (o.report) o.report(Result{name, params, kind, stat, mean, df, p, z, seconds()});
 }
 
 // a chi-square of c.df degrees of freedom
-void Session::report(const char* name, const std::string& params, Chi2 c, double sec) {
+void Session::report(const char* name, const std::string& params, Chi2 c) {
     const double p = fbar_ChiSquare2(c.df, 12, c.x);
-    emit(name, params, Stat::kChiSquare, c.x, p, (c.x - c.df) / std::sqrt(2.0 * c.df), sec, c.df);
+    emit(name, params, Stat::kChiSquare, c.x, p, (c.x - c.df) / std::sqrt(2.0 * c.df), c.df);
 }
 
 // a standard normal z
-void Session::report_normal(const char* name, const std::string& params, double z, double sec) {
+void Session::report_normal(const char* name, const std::string& params, double z) {
     const double p = fbar_Normal1(z);
-    emit(name, params, Stat::kNormal, z, p, std::fabs(z), sec);
+    emit(name, params, Stat::kNormal, z, p, std::fabs(z));
 }
 
 // the tests on points: the total number of collisions over N replications, against a Poisson distribution of the mean
 // N * mu; the p-value is P[X >= observed]
-void Session::report_poisson(const char* name, const std::string& params, long long obs, double mean, double sec) {
+void Session::report_poisson(const char* name, const std::string& params, long long obs, double mean) {
     const double p = fbar_Poisson1(mean, obs);
-    emit(name, params, Stat::kPoisson, static_cast<double>(obs), p, (obs - mean) / std::sqrt(mean), sec, 0, mean);
+    emit(name, params, Stat::kPoisson, static_cast<double>(obs), p, (obs - mean) / std::sqrt(mean), 0, mean);
 }
 
 // an Anderson-Darling statistic a2 of the p-value p
-void Session::report_ad(const char* name, const std::string& params, double a2, double p, double sec) {
+void Session::report_ad(const char* name, const std::string& params, double a2, double p) {
     emit(name, params, Stat::kAndersonDarling, a2, p,
-         p > 0 ? std::max(0.0, -finv_Normal1(std::max(p, 1e-300))) : HUGE_VAL, sec);
+         p > 0 ? std::max(0.0, -finv_Normal1(std::max(p, 1e-300))) : HUGE_VAL);
 }
 
 // MaxOft, SampleProd and SampleMean: the Anderson-Darling test of n values transformed to U(0, 1) by their
@@ -261,10 +262,10 @@ void Session::poker() {
     for (const auto& s : sets[bat]) {
         if (s.d < 2 || s.d > 64) throw std::invalid_argument("poker: d must be in [2, 64]");
         const long long n = scaled(s.n);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         const auto h = histogram(kn, Poker{s.r, s.d, s.k}, g, ctr, n, s.k + 1, s.k, 0);
         params = std::format("n={} r={} d={} k={}", n, s.r, s.d, s.k);
-        report("poker", params, chi2(h, poker_prob(s.d, s.k), n), seconds_since(t0));
+        report("poker", params, chi2(h, poker_prob(s.d, s.k), n));
         if (stopped()) return;
     }
 }
@@ -295,10 +296,10 @@ void Session::coupon() {
             mean += 1 / p;
             var += (1 - p) / (p * p);
         }
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         const auto h = histogram(kn, Coupon{r, d, tmax}, g, ctr, n, tmax + 1, mean, var);
         params = std::format("n={} r={} d={}", n, r, d);
-        report("coupon", params, chi2(h, coupon_prob(d, tmax), n), seconds_since(t0));
+        report("coupon", params, chi2(h, coupon_prob(d, tmax), n));
         if (stopped()) return;
     }
 }
@@ -317,12 +318,12 @@ void Session::gap() {
         const long long n = scaled(s.n);
         const double w = std::ldexp(1.0, -s.lg);
         const int tmax = lump_point([&](int t) { return std::pow(1 - w, t); }, n, 1, 1 << 20);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         // the values per gap (including the one in the interval): geometric of the probability w
         const auto h =
             histogram(kn, Gap{s.r, tmax, 0, UINT64_C(1) << (32 - s.lg)}, g, ctr, n, tmax + 1, 1 / w, (1 - w) / (w * w));
         params = std::format("n={} r={} beta=2^-{}", n, s.r, s.lg);
-        report("gap", params, chi2(h, gap_prob(w, tmax), n), seconds_since(t0));
+        report("gap", params, chi2(h, gap_prob(w, tmax), n));
         if (stopped()) return;
     }
 }
@@ -341,7 +342,7 @@ void Session::maxoft() {
     for (const auto& s : sets[bat]) {
         const int d = s.d;
         const long long n = scaled(s.n);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         Chi2 all{0, 0};
         std::vector<double> ps;               // the p-values of the AD tests of the replications
         std::pair<double, double> one{0, 0};  // the AD statistic and the p-value of the last one
@@ -359,11 +360,11 @@ void Session::maxoft() {
             ps.push_back(one.second);
         }
         params = std::format("N={} n={} d={} t={}", s.N, n, d, s.t);
-        report("maxoft", params, all, seconds_since(t0));
+        report("maxoft", params, all);
         // the AD test of the maxima against x^t (Bas of TestU01): that of the N p-values, or for N = 1 of the
         // replication
         const auto ad = s.N == 1 ? one : anderson_darling(ps);
-        report_ad("maxoft", params + " AD", ad.first, ad.second, seconds_since(t0));
+        report_ad("maxoft", params + " AD", ad.first, ad.second);
         if (stopped()) return;
     }
 }
@@ -399,7 +400,7 @@ void Session::collision() {
         const long long n = scaled(s.n);
         const double k = std::ldexp(1.0, s.b * s.t);
         const double mu = n + k * std::expm1(n * std::log1p(-1 / k));  // expected collisions of n points in k cells
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         long long c = 0;
         for (int rep = 0; rep < N; ++rep) {
             c += collision_over(kn, mem, tuples(s.r, s.b, s.t, 1), g, ctr, n);
@@ -409,7 +410,7 @@ void Session::collision() {
             }
         }
         params = std::format("N={} n={} r={} d=2^{} t={}", N, n, s.r, s.b, s.t);
-        report_poisson("collover", params, c, N * mu, seconds_since(t0));
+        report_poisson("collover", params, c, N * mu);
         if (stopped()) return;
     }
 }
@@ -431,11 +432,11 @@ void Session::kcollision() {
         if (n <= 100000 || n > 0.1 * k)
             throw TestFailure("kcollision: n out of the range of the Poisson approximation");
         const double mu = n + k * std::expm1(n * std::log1p(-1 / k));
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         long long c = 0;
         for (int rep = 0; rep < s.N; ++rep) c += collision_over(kn, mem, tuples(s.r, s.b, s.t, 0), g, ctr, n);
         params = std::format("N={} n={} r={} d=2^{} t={}", s.N, n, s.r, s.b, s.t);
-        report_poisson("kcoll", params, c, s.N * mu, seconds_since(t0));
+        report_poisson("kcoll", params, c, s.N * mu);
         if (stopped()) return;
     }
 }
@@ -468,7 +469,7 @@ void Session::birthday() {
         const long long n = scaled(s.n);
         const double k = std::ldexp(1.0, s.b * s.t);
         const double lambda = static_cast<double>(n) * n * n / (4 * k);  // expected collisions of the spacings
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         long long c = 0;
         for (int rep = 0; rep < s.N; ++rep) {
             c += birthday_spacings(kn, mem, tuples(s.r, s.b, s.t, 0), g, ctr, n);
@@ -478,7 +479,7 @@ void Session::birthday() {
             }
         }
         params = std::format("N={} n={} r={} d=2^{} t={}", s.N, n, s.r, s.b, s.t);
-        report_poisson("birthday", params, c, s.N * lambda, seconds_since(t0));
+        report_poisson("birthday", params, c, s.N * lambda);
         if (stopped()) return;
     }
 }
@@ -497,14 +498,13 @@ void Session::closepairs() {
     for (const auto& s : sets[bat]) {
         const int m = 30;
         const long long n = scaled(s.n);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         std::vector<std::vector<uint32_t>> reps;
         for (int rep = 0; rep < s.N; ++rep) reps.push_back(close_pairs(kn, mem, g, ctr, n, s.t, m));
-        const double sec = seconds_since(t0);
         for (const CpStats& c : close_pairs_stats(reps, n, s.t, m)) {
             if (!s.s2 && c.name == "mNP2S") continue;
             params = std::format("N={} n={} t={} m={} {}", s.N, n, s.t, m, c.name);
-            emit("cpairs", params, Stat::kClosePairs, c.stat, c.p, 0, sec);
+            emit("cpairs", params, Stat::kClosePairs, c.stat, c.p, 0);
         }
     }
 }
@@ -530,7 +530,7 @@ void Session::cpbitmatch() {
             throw std::invalid_argument("cpbitmatch: 1 <= k <= 64, 0 <= r <= 31");
         const long long n = scaled(sv.n);
         const int ymax = std::min(32 - sv.r, 64 / k);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         int maxy = 0;
         for (int rep = 0; rep < sv.N; ++rep) {
             const uint64_t stride = Counters::stride(n, k, 0), base = ctr.take(stride);
@@ -564,7 +564,7 @@ void Session::cpbitmatch() {
             pl = 1 - pr;
         }
         params = std::format("N={} n={} r={} k={} maxy={}", sv.N, n, sv.r, k, maxy);
-        emit("cpbitm", params, Stat::kDiscrete, static_cast<double>(maxy), gofw_pDisc(pl, pr), 0, seconds_since(t0));
+        emit("cpbitm", params, Stat::kDiscrete, static_cast<double>(maxy), gofw_pDisc(pl, pr), 0);
         if (stopped()) return;
     }
 }
@@ -581,11 +581,11 @@ void Session::permutation() {
         const long long n = scaled(s.n);
         int cells = 1;
         for (int i = 2; i <= s.t; ++i) cells *= i;
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         const auto h = histogram(kn, Permut{s.r, s.t}, g, ctr, n, cells, s.t, 0);
         params = std::format("n={} r={} t={}", n, s.r, s.t);
         // the chi-square of TestU01 (Delta = 1), whose correction of the mean is negligible here
-        report("permut", params, chi2(h, std::vector<double>(cells, 1.0 / cells), n), seconds_since(t0));
+        report("permut", params, chi2(h, std::vector<double>(cells, 1.0 / cells), n));
         if (stopped()) return;
     }
 }
@@ -611,7 +611,7 @@ void Session::run() {
     CK(gpuMalloc(reinterpret_cast<void**>(&d_cnt), sizeof(unsigned long long) * 6));
     for (const auto& s : sets[bat]) {
         const long long n = scaled(s.n);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         std::vector<double> khi;
         // the N sequences of n values one after the other, as TestU01
         const uint64_t start0 = ctr.take((s.N * n + Counters::kThreadsPerLaunch - 1) / Counters::kThreadsPerLaunch);
@@ -627,7 +627,7 @@ void Session::run() {
             khi.push_back(k / (n - 6.0));
         }
         params = std::format("N={} n={} r={} {}", s.N, n, s.r, s.up ? "up" : "down");
-        report("run", params, Chi2{sum_stat(khi), 6L * s.N}, seconds_since(t0));
+        report("run", params, Chi2{sum_stat(khi), 6L * s.N});
         if (stopped()) {
             CK(gpuFree(d_cnt));
             return;
@@ -649,7 +649,7 @@ void Session::serial() {
         const int r = s.r, b = s.b, t = s.t;
         const long long n = scaled(s.n);
         const uint64_t k = UINT64_C(1) << (b * t), k1 = UINT64_C(1) << (b * (t - 1));
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         unsigned *d_cnt, *d_cnt1;
         CK(gpuMalloc(reinterpret_cast<void**>(&d_cnt), sizeof(unsigned) * k));
         CK(gpuMalloc(reinterpret_cast<void**>(&d_cnt1), sizeof(unsigned) * k1));
@@ -689,7 +689,7 @@ void Session::serial() {
         const double sigma = std::sqrt(1.0 + (2.0 - 2.0 * kk - kk * kk + kk * kk) / (2.0 * nn * (kk - 1.0)));
         const double mu = (kk - 1.0) * (1.0 - sigma);
         const double x = (pearson(c, true) - pearson(c1, false) - mu) / sigma;
-        report("serial", params, Chi2{x, static_cast<long>(k - k1)}, seconds_since(t0));
+        report("serial", params, Chi2{x, static_cast<long>(k - k1)});
         if (stopped()) return;
     }
 }
@@ -709,7 +709,7 @@ void Session::collpermut() {
         double k = 1;
         for (int i = 2; i <= t; ++i) k *= i;
         const double mu = n + k * std::expm1(n * std::log1p(-1 / k));
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         long long c = 0;
         for (int rep = 0; rep < N; ++rep) {
             const uint64_t stride = Counters::stride(n, t, 0), base = ctr.take(stride);
@@ -722,7 +722,7 @@ void Session::collpermut() {
             }
         }
         params = std::format("N={} n={} r={} t={}", N, n, r, t);
-        report_poisson("collperm", params, c, N * mu, seconds_since(t0));
+        report_poisson("collperm", params, c, N * mu);
         if (stopped()) return;
     }
 }
@@ -750,10 +750,10 @@ void Session::weight() {
         for (int i = 0; i <= k; ++i)
             prob[i] = std::exp(std::lgamma(k + 1.0) - std::lgamma(i + 1.0) - std::lgamma(k - i + 1.0) +
                                i * std::log(p) + (k - i) * std::log1p(-p));
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         const auto h = histogram(kn, detail::Weight{s.r, k, UINT64_C(1) << (32 - s.lg)}, g, ctr, n, k + 1, k, 0);
         params = std::format("n={} r={} k={} beta=2^-{}", n, s.r, k, s.lg);
-        report("weight", params, chi2(h, prob, n), seconds_since(t0));
+        report("weight", params, chi2(h, prob, n));
         if (stopped()) return;
     }
 }
@@ -782,7 +782,7 @@ void Session::savir2() {
         double tail = 0;
         for (long long j = msup + 1; j <= m; ++j) tail += pr[j];
         prob[msup] += tail;  // the values above msup are counted at msup
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         Chi2 all{0, 0};
         for (int rep = 0; rep < N; ++rep) {
             const auto h = histogram(kn, detail::Savir2{r, t, m, msup}, g, ctr, n, static_cast<int>(msup + 1), t, 0);
@@ -791,7 +791,7 @@ void Session::savir2() {
             all.df += c.df;
         }
         params = std::format("N={} n={} r={} m=2^{} t={}", N, n, r, sv.lgm, t);
-        report("savir2", params, all, seconds_since(t0));
+        report("savir2", params, all);
         if (stopped()) return;
     }
 }
@@ -814,7 +814,7 @@ void Session::gcd() {
         double acc = 0;
         for (int j = 1; j < jmax; ++j) acc += prob[j] = c1 / (static_cast<double>(j) * j);
         prob[jmax] = 1 - acc;
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         Chi2 all{0, 0};
         for (int rep = 0; rep < N; ++rep) {
             // a pair with a zero is drawn again: the pairs per observation are geometric of the probability q of no
@@ -826,7 +826,7 @@ void Session::gcd() {
             all.df += c.df;
         }
         params = std::format("N={} n={} r={} s={}", N, n, r, s);
-        report("gcd", params, all, seconds_since(t0));
+        report("gcd", params, all);
         if (stopped()) return;
     }
 }
@@ -848,12 +848,12 @@ void Session::hamweight() {
         const int N = sv.N, r = sv.r, s = sv.s, L = sv.L,
                   h = static_cast<int>(std::ceil(6 * std::sqrt(static_cast<double>(L))));
         const long long K = static_cast<long long>(scaled(sv.n) / L);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         const auto hist = histogram(kn, hamming(r, s, L, 2, h), g, ctr, N * K, 2 * h + 1, vals_per_block(s, L), 0);
         double x = 0;
         for (int c = 0; c <= 2 * h; ++c) x += hist[c] * static_cast<double>(c - h) * (c - h);
         params = std::format("N={} n={} r={} s={} L={}", N, K * L, r, s, L);
-        report("hamweight", params, Chi2{x * 4.0 / L, N * K}, seconds_since(t0));
+        report("hamweight", params, Chi2{x * 4.0 / L, N * K});
         if (stopped()) return;
     }
 }
@@ -872,7 +872,7 @@ void Session::hamcorr() {
     for (const auto& c : sets[bat]) {
         const int r = c.r, s = c.s, L = c.L;
         const long long n = scaled(c.n);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         // (a thread's first block starts its pairs: one block more per thread)
         const auto hist = histogram(kn, hamming(r, s, L, 0, 0), g, ctr, n, (L + 1) * (L + 1), vals_per_block(s, L), 0,
                                     vals_per_block(s, L));
@@ -884,7 +884,7 @@ void Session::hamcorr() {
                 pairs += m;
             }
         params = std::format("n={} r={} s={} L={}", n, r, s, L);
-        report_normal("hamcorr", params, acc / (L * std::sqrt(pairs)), seconds_since(t0));
+        report_normal("hamcorr", params, acc / (L * std::sqrt(pairs)));
         if (stopped()) return;
     }
 }
@@ -916,7 +916,7 @@ void Session::hamindep() {
         const long long n = scaled(c.n);
         const int L = c.L;
         const auto b = binomial(L, 0.5);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         Chi2 all{0, 0};
         for (int rep = 0; rep < c.N; ++rep) {
             const auto hist =
@@ -946,7 +946,7 @@ void Session::hamindep() {
             all.df += static_cast<long>(eo.size()) - 1;
         }
         params = std::format("N={} n={} r={} s={} L={}", c.N, n, c.r, c.s, L);
-        report("hamindep", params, all, seconds_since(t0));
+        report("hamindep", params, all);
         if (stopped()) return;
     }
 }
@@ -970,7 +970,7 @@ void Session::bitrun() {
         const long long nr = scaled(sv.n), nv = (4 * nr + s - 1) / s;
         const int k = 1 + static_cast<int>(std::log2(nr / kMinExpected));
         if (k > 40) throw TestFailure("bitrun: too many classes");
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         CK(gpuMemset(d_cnt, 0, sizeof(unsigned long long) * 80));
         const uint64_t start = ctr.take((nv + Counters::kThreadsPerLaunch - 1) / Counters::kThreadsPerLaunch);
         launch(kn.bitrun, kBlocks, kThreads, 0, g, start, nv, r, s, k, d_cnt);
@@ -988,9 +988,9 @@ void Session::bitrun() {
         }
         const double bits = static_cast<double>(nv) * s;
         params = std::format("n={} r={} s={} runs", nr, r, s);
-        report("bitrun", params, Chi2{x, 2L * (k - 1)}, seconds_since(t0));
+        report("bitrun", params, Chi2{x, 2L * (k - 1)});
         params = std::format("n={} r={} s={} count", nr, r, s);
-        report_normal("bitrun", params, (bits / 4 - runs1) / std::sqrt(bits / 16), seconds_since(t0));
+        report_normal("bitrun", params, (bits / 4 - runs1) / std::sqrt(bits / 16));
         if (stopped()) {
             CK(gpuFree(d_cnt));
             return;
@@ -1031,7 +1031,7 @@ void Session::longhead() {
         }
         prob.back() = 1 - (cdf - prob.back());
         const int jhigh = static_cast<int>(prob.size()) - 1;
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         CK(gpuMalloc(reinterpret_cast<void**>(&d_long), sizeof(long long) * nb));
         const uint64_t start = ctr.take((nb * K + Counters::kThreadsPerLaunch - 1) / Counters::kThreadsPerLaunch);
         launch(kn.longhead, static_cast<unsigned>(nb), kThreads, 0, g, start, K, r, s, d_long);
@@ -1045,7 +1045,7 @@ void Session::longhead() {
             top = std::max(top, x);
         }
         params = std::format("n={} r={} s={} L={}", nb, r, s, L);
-        report("longhead", params, chi2(h, prob, nb), seconds_since(t0));
+        report("longhead", params, chi2(h, prob, nb));
         const double lnall = std::log(static_cast<double>(nb) * L);
         double cl = 0, cprev = 0;
         for (long j = 0; j <= top; ++j) {
@@ -1054,7 +1054,7 @@ void Session::longhead() {
         }
         const double p = gofw_pDisc(cl, 1 - cprev);
         params = std::format("n={} r={} s={} longest={}", nb, r, s, top);
-        emit("longhead", params, Stat::kDiscrete, static_cast<double>(top), p, 0, seconds_since(t0));
+        emit("longhead", params, Stat::kDiscrete, static_cast<double>(top), p, 0);
         if (stopped()) return;
     }
 }
@@ -1083,7 +1083,7 @@ void Session::autocor() {
         // n to d + K s, so its statistic takes the K s pairs of bits compared
         const long long per = K + c.d / s + 1;
         const uint64_t start0 = ctr.take((N * per + Counters::kThreadsPerLaunch - 1) / Counters::kThreadsPerLaunch);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         std::vector<double> zs;
         for (int rep = 0; rep < N; ++rep) {
             CK(gpuMemset(d_cnt, 0, sizeof(unsigned long long)));
@@ -1095,7 +1095,7 @@ void Session::autocor() {
             zs.push_back(2.0 * (A - m / 2) / std::sqrt(m));
         }
         params = std::format("N={} n={} r={} s={} d={}", N, nbits, c.r, s, c.d);
-        report_normal("autocor", params, sum_stat(zs) / std::sqrt(static_cast<double>(N)), seconds_since(t0));
+        report_normal("autocor", params, sum_stat(zs) / std::sqrt(static_cast<double>(N)));
         if (stopped()) {
             CK(gpuFree(d_cnt));
             return;
@@ -1119,14 +1119,14 @@ void Session::samplecorr() {
     for (const auto& sv : sets[bat]) {
         const int k = sv.k;
         const long long n = scaled(sv.n);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         CK(gpuMemset(d_sum, 0, sizeof(double)));
         const uint64_t start = ctr.take((n + Counters::kThreadsPerLaunch - 1) / Counters::kThreadsPerLaunch);
         launch(kn.samplecorr, kBlocks, kThreads, 0, g, start, n, 0, k, d_sum);
         double sm;
         CK(gpuMemcpy(&sm, d_sum, sizeof sm, gpuMemcpyDeviceToHost));
         params = std::format("n={} r=0 k={}", n, k);
-        report_normal("samplecorr", params, sm * 12.0 / std::sqrt(13.0 * (n - k)), seconds_since(t0));
+        report_normal("samplecorr", params, sm * 12.0 / std::sqrt(13.0 * (n - k)));
         if (stopped()) {
             CK(gpuFree(d_sum));
             return;
@@ -1148,7 +1148,7 @@ void Session::sampleprod() {
     for (const auto& sv : sets[bat]) {
         const int c[2] = {sv.N, sv.t};
         const long long n = scaled(sv.n);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         std::vector<double> ps;
         std::pair<double, double> one{0, 0};  // the statistic and the p-value of the last replication
         for (int rep = 0; rep < c[0]; ++rep) {
@@ -1162,7 +1162,7 @@ void Session::sampleprod() {
         }
         const auto ad = c[0] == 1 ? one : anderson_darling(ps);
         params = std::format("N={} n={} r=0 t={}", c[0], n, c[1]);
-        report_ad("sprod", params, ad.first, ad.second, seconds_since(t0));
+        report_ad("sprod", params, ad.first, ad.second);
         if (stopped()) return;
     }
 }
@@ -1203,7 +1203,7 @@ void Session::samplemean() {
         CK(gpuMemcpy(d_tab, tab.data(), sizeof(double) * tab.size(), gpuMemcpyHostToDevice));
         {
             const long long n = scaled(sv.N);
-            const auto t0 = std::chrono::steady_clock::now();
+            start_timer();
             const uint64_t stride = Counters::stride(n, m, 0);
             const uint64_t base = ctr.take(stride);
             const auto ad = ad_sorted(n, [&](const Sink& sk) {
@@ -1211,7 +1211,7 @@ void Session::samplemean() {
                        ntab, hstep, sk);
             });
             params = std::format("N={} n={} r={}", n, m, r);
-            report_ad("smean", params, ad.first, ad.second, seconds_since(t0));
+            report_ad("smean", params, ad.first, ad.second);
             if (stopped()) {
                 CK(gpuFree(d_tab));
                 return;
@@ -1263,7 +1263,7 @@ void Session::walk() {
         for (long i = 0; i < L2 && R[i] > epsn; ++i) R[i + 1] = R[i] * (L - 2 * i) / (L - i);
         C[0] = 2.0 * nl * bin(L - 1, L2);
         for (long i = 0; i < L2 - 1 && C[i] > epsn; ++i) C[i + 1] = C[i] * (L2 - i - 1) / (L2 + i + 1);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         const int nb = 5 * (L + 1), lds = nb <= kMaxLdsBins;
         unsigned long long* d_hist;
         CK(gpuMalloc(reinterpret_cast<void**>(&d_hist), sizeof(unsigned long long) * nb));
@@ -1275,14 +1275,13 @@ void Session::walk() {
         std::vector<unsigned long long> h(nb);
         CK(gpuMemcpy(h.data(), d_hist, sizeof(unsigned long long) * nb, gpuMemcpyDeviceToHost));
         CK(gpuFree(d_hist));
-        const double sec = seconds_since(t0);
         constexpr std::string_view names = "HMJRC";
         for (int k = 0; k < 5; ++k) {
             std::vector<unsigned long long> obs(h.begin() + k * (L + 1), h.begin() + (k + 1) * (L + 1));
             std::vector<double> prob(L + 1);
             for (long i = 0; i <= L; ++i) prob[i] = ex[k][i] / nl;
             params = std::format("n={} r={} s={} L={} {}", n, c.r, c.s, c.L, names[k]);
-            report("walk", params, chi2(obs, prob, n), sec);
+            report("walk", params, chi2(obs, prob, n));
         }
         if (stopped()) return;
     }
@@ -1327,7 +1326,7 @@ void Session::periods() {
             CK(gpuMemcpy(d_keys, keys.data(), sizeof(uint32_t) * ncls, gpuMemcpyHostToDevice));
             CK(gpuMemcpy(d_cls, cl.data(), sizeof(int) * ncls, gpuMemcpyHostToDevice));
             const long long n = scaled(sv.n);
-            const auto t0 = std::chrono::steady_clock::now();
+            start_timer();
             Chi2 all{0, 0};
             try {
                 for (int rep = 0; rep < N; ++rep) {
@@ -1344,7 +1343,7 @@ void Session::periods() {
             CK(gpuFree(d_keys));
             CK(gpuFree(d_cls));
             params = std::format("N={} n={} r={} s={}", N, n, r, sb);
-            report("periods", params, all, seconds_since(t0));
+            report("periods", params, all);
             if (stopped()) return;
             continue;
         }
@@ -1364,7 +1363,7 @@ void Session::periods() {
         for (unsigned v = 0; v < (1u << sb); ++v) prob[of[v]] += 1.0 / (1 << sb);
         {
             const long long n = scaled(sv.n);
-            const auto t0 = std::chrono::steady_clock::now();
+            start_timer();
             Chi2 all{0, 0};
             for (int rep = 0; rep < N; ++rep) {
                 const auto hs = histogram(kn, detail::Strip{r, sb}, g, ctr, n, 1 << sb, 1, 0);
@@ -1375,7 +1374,7 @@ void Session::periods() {
                 all.df += c.df;
             }
             params = std::format("N={} n={} r={} s={}", N, n, r, sb);
-            report("periods", params, all, seconds_since(t0));
+            report("periods", params, all);
             if (stopped()) return;
         }
     }
@@ -1406,11 +1405,11 @@ void Session::sumcoll() {
         for (int j = g10; j < jmax; ++j) acc += prob[j] = static_cast<double>(ihcdf(j, g10) - ihcdf(j + 1, g10));
         prob[jmax] = std::max(0.0, 1 - acc);
         const long long n = scaled(sv.n);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         const auto h =
             histogram(kn, detail::SumColl{sv.r, jmax, static_cast<double>(g10)}, g, ctr, n, jmax + 1, 21, 0.4 * 21);
         params = std::format("n={} r={} g={}", n, sv.r, g10);
-        report("sumcoll", params, chi2(h, prob, n), seconds_since(t0));
+        report("sumcoll", params, chi2(h, prob, n));
         if (stopped()) return;
     }
 }
@@ -1439,7 +1438,7 @@ void Session::fourier() {
         }
         Fft& ft = *mem.fft;
         {
-            const auto t0 = std::chrono::steady_clock::now();
+            start_timer();
             CK(gpuMemset(ft.b, 0, sizeof(double) * (n / 4 + 1)));
             const uint64_t start = ctr.take((N * kall + Counters::kThreadsPerLaunch - 1) / Counters::kThreadsPerLaunch);
             for (long long done = 0; done < N; done += batch) {
@@ -1454,7 +1453,7 @@ void Session::fourier() {
             for (int i = 1; i <= n / 4; ++i) u[i - 1] = fdist_Normal2((b[i] / n - N) / std::sqrt(N * (1.0 - 2.0 / n)));
             const auto ad = anderson_darling(u);
             params = std::format("N={} n=2^{} r={} s={}", N, k, r, sb);
-            report_ad("fourier", params, ad.first, ad.second, seconds_since(t0));
+            report_ad("fourier", params, ad.first, ad.second);
             if (stopped()) return;
         }
     }
@@ -1496,7 +1495,7 @@ void Session::linearcomp() {
         uint32_t* d_out;
         CK(gpuMalloc(reinterpret_cast<void**>(&d_out), sizeof(uint32_t) * K0));
         std::vector<uint32_t> x(K0);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         for (int ri = 0; ri < 2; ++ri) {
             const uint64_t start = ctr.take((N * K0 + Counters::kThreadsPerLaunch - 1) / Counters::kThreadsPerLaunch);
             for (long long q = 0; q < N; ++q) {
@@ -1512,7 +1511,6 @@ void Session::linearcomp() {
         }
         CK(gpuFree(d_out));
         for (Job& jb : jobs) berlekamp_massey(jb.bits, M0, jb.L, jb.numj, jb.cnt);
-        const double sec = seconds_since(t0);
         for (int ri = 0; ri < 2; ++ri) {
             std::vector<double> zs, jx;
             Chi2 jl{0, 0};
@@ -1528,10 +1526,10 @@ void Session::linearcomp() {
                 jl.df += M0 - 1;
             }
             params = std::format("N={} n={} r={} s={} jumps", N, n, rs[ri], sb);
-            report_normal("lincomp", params, sum_stat(zs) / std::sqrt(static_cast<double>(N)), sec);
+            report_normal("lincomp", params, sum_stat(zs) / std::sqrt(static_cast<double>(N)));
             params = std::format("N={} n={} r={} s={} sizes", N, n, rs[ri], sb);
             jl.x = sum_stat(jx);
-            report("lincomp", params, jl, sec);
+            report("lincomp", params, jl);
             if (stopped()) return;
         }
     }
@@ -1576,7 +1574,7 @@ void Session::matrixrank() {
                   log2_(1.0 - std::pow(2.0, -static_cast<double>(j)));
             nbexp[j] = std::pow(2.0, t2);
         }
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         Chi2 all{0, 0};
         std::vector<double> xs;
         for (int rep = 0; rep < c.N; ++rep) {
@@ -1617,7 +1615,7 @@ void Session::matrixrank() {
         }
         params = std::format("N={} n={} r={} s={} L={} k={}", c.N, n, c.r, c.s, c.l, c.k);
         all.x = sum_stat(xs);
-        if (all.df >= 1) report("matrank", params, all, seconds_since(t0));  // (else too few matrices for two classes)
+        if (all.df >= 1) report("matrank", params, all);  // (else too few matrices for two classes)
         if (stopped()) return;
     }
 }
@@ -1653,7 +1651,7 @@ void Session::appearance() {
         // (as CalcSigma of TestU01: no correction for L < 3)
         const double sigma =
             L < 3 ? std::sqrt(KV[L] / K) : std::sqrt((dCor[L] + eCor[L] * std::ldexp(1.0, L) / K) * KV[L] / K);
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         // the values: vpb per block, or one per s / L blocks for s > L (as TestU01)
         const long long nvals = sb > L ? (n + sb / L - 1) / (sb / L) : n * vpb;
         const uint64_t base = ctr.take((nvals + Counters::kThreadsPerLaunch - 1) / Counters::kThreadsPerLaunch);
@@ -1663,7 +1661,7 @@ void Session::appearance() {
             [&](const Sink& sk) { launch(kn.appear, kBlocks, kThreads, 0, g, base, n, r, sb, L, ibits, sk); },
             [&](unsigned long long* a, long long c) { somme += appear_terms_sum(a, c, ibits, Q); });
         params = std::format("N=1 Q={} K={} r={} s={} L={}", Q, K, r, sb, L);
-        report_normal("appear", params, (somme * (1.0 / (M_LN2 * K)) - E[L]) / sigma, seconds_since(t0));
+        report_normal("appear", params, (somme * (1.0 / (M_LN2 * K)) - E[L]) / sigma);
         if (stopped()) return;
     }
 }
@@ -1689,7 +1687,7 @@ void Session::lempelziv() {
         const int t = sv.k, r = sv.r, sb = sv.s;
         const long long nbits = 1LL << t, N = std::max<long long>(1, std::llround(sv.N * o.scale));
         const long long nv = (nbits + sb - 1) / sb;
-        const auto t0 = std::chrono::steady_clock::now();
+        start_timer();
         const uint64_t start = ctr.take((N * nv + Counters::kThreadsPerLaunch - 1) / Counters::kThreadsPerLaunch);
         uint32_t* d_out;
         CK(gpuMalloc(reinterpret_cast<void**>(&d_out), sizeof(uint32_t) * nv));
@@ -1702,7 +1700,7 @@ void Session::lempelziv() {
         }
         CK(gpuFree(d_out));
         params = std::format("N={} n=2^{} r={} s={}", N, t, r, sb);
-        report_normal("lempelziv", params, sum_stat(zs) / std::sqrt(static_cast<double>(N)), seconds_since(t0));
+        report_normal("lempelziv", params, sum_stat(zs) / std::sqrt(static_cast<double>(N)));
         if (stopped()) return;
     }
 }
