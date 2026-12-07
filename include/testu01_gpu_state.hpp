@@ -29,13 +29,19 @@ namespace testu01_gpu {
 //! the outputs generated at once by a thread: testu01_gpu_next writes those of kLanes consecutive positions
 constexpr int kLanes = 16;
 
-//! the words of the state of a generator
+/**
+ * @brief The number of 64-bit words in the state of a generator.
+ *
+ * It's fixed to accommodate 1024-bit state at now, enough for typical PRNGs (except mersenne twisters). Note that
+ * some unused words don't cause noticable slowdown, since GPU registers aren't allocated for such words.
+ */
 constexpr int kStateWords = 16;
 
 /**
- * @brief The state of a generator (its words as the source uses them: e.g. a key and a counter, or the state of an LCG
- * and its increment). The state at the position 0 is given to the tests, and passed to every kernel by value; every
- * thread copies it and jumps to its first position.
+ * @brief The state of a generator.
+ *
+ * The state at the position 0 is given to the tests, and passed to every kernel by value; every thread copies it and
+ * jumps to its first position.
  */
 struct State {
     uint64_t w[kStateWords];
