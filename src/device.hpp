@@ -38,21 +38,6 @@ struct Stream {
     __device__ void next(uint32_t (&o)[kLanes]) { testu01_gpu_next(s, o); }
 };
 
-// The outputs of a stream one by one (for the readers taking them in pieces of other lengths).
-struct Reader {
-    Stream st;
-    uint32_t o[kLanes];
-    int at = kLanes;
-    __device__ Reader(const State& g, uint64_t pos) : st(g, pos) {}
-    __device__ uint32_t get() {
-        if (at == kLanes) {
-            st.next(o);
-            at = 0;
-        }
-        return o[at++];
-    }
-};
-
 // f(x) of the count outputs from the position pos
 template <class F>
 __device__ void each_output(const State& g, uint64_t pos, long long count, F&& f) {
@@ -952,20 +937,21 @@ extern "C" __global__ void __launch_bounds__(kThreads)
     kmat_fill(State g, uint64_t base, long long rows, int r, int s, int k, int W, unsigned long long* out) {
     const int c = k / s, b = k % s, vpr = c + (b > 0);
     TESTU01_GPU_SHARE(rows);
-    if (a == e) return;
-    Reader rd(g, base + static_cast<uint64_t>(a) * vpr);
-    for (long long j = a; j < e; ++j) {
-        unsigned long long* row = out + j * W;
-        for (int w = 0; w < W; ++w) row[w] = 0;
-        int bit = 0;
-        for (int v = 0; v < vpr; ++v) {
-            const int bits = v < c ? s : b;
-            const uint64_t y = (rd.get() << r) >> (32 - bits);
-            row[bit >> 6] |= y << (bit & 63);
-            if ((bit & 63) + bits > 64) row[(bit >> 6) + 1] |= y >> (64 - (bit & 63));
-            bit += bits;
+    unsigned long long* row = out + a * W;
+    int v = 0, bit = 0;  // the value of the row, and its first bit
+    each_output(g, base + static_cast<uint64_t>(a) * vpr, (e - a) * vpr, [&](uint32_t x) {
+        if (v == 0)
+            for (int w = 0; w < W; ++w) row[w] = 0;
+        const int bits = v < c ? s : b;
+        const uint64_t y = (x << r) >> (32 - bits);
+        row[bit >> 6] |= y << (bit & 63);
+        if ((bit & 63) + bits > 64) row[(bit >> 6) + 1] |= y >> (64 - (bit & 63));
+        bit += bits;
+        if (++v == vpr) {
+            row += W;
+            v = bit = 0;
         }
-    }
+    });
 }
 
 // MatrixRank of large matrices: the rank over GF(2) of every matrix (a block each) by the forward Gaussian
@@ -1046,16 +1032,19 @@ extern "C" __global__ void __launch_bounds__(kThreads)
     }
     const int c = L / s, b = L % s, vpb = c + (b > 0);
     TESTU01_GPU_SHARE(n);
-    if (a == e) return;
-    Reader rd(g, base + static_cast<uint64_t>(a) * vpb);
-    for (long long i = a; i < e; ++i) {
-        uint64_t block = 0;
-        for (int v = 0; v < vpb; ++v) {
-            const int bits = v < c ? s : b;
-            block = block << bits | (rd.get() << r) >> (32 - bits);
+    long long i = a;
+    int v = 0;  // the value of the block i
+    uint64_t block = 0;
+    each_output(g, base + static_cast<uint64_t>(a) * vpb, (e - a) * vpb, [&](uint32_t x) {
+        const int bits = v < c ? s : b;
+        block = block << bits | (x << r) >> (32 - bits);
+        if (++v == vpb) {
+            put(sk, i, block << ibits | static_cast<uint64_t>(i));
+            ++i;
+            v = 0;
+            block = 0;
         }
-        put(sk, i, block << ibits | static_cast<uint64_t>(i));
-    }
+    });
 }
 
 // the spacings y[i + 1] - y[i] of the n sorted points y inserted into the hash table (h.slots), or written to
@@ -1121,16 +1110,20 @@ extern "C" __global__ void __launch_bounds__(kThreads)
     kcp_slab(State g, uint64_t base, long long n, int t, uint32_t lo, uint64_t span, uint32_t* out,
              unsigned long long* count, long long cap) {
     TESTU01_GPU_SHARE(n);
-    if (a == e) return;
-    Reader rd(g, base + static_cast<uint64_t>(a) * t);
-    for (long long i = a; i < e; ++i) {
-        uint32_t o[kLanes];
-        for (int d = 0; d < t; ++d) o[d] = rd.get();
-        if (static_cast<uint32_t>(o[0] - lo) >= span) continue;
-        const unsigned long long j = atomicAdd(count, 1ULL);
-        if (j < static_cast<unsigned long long>(cap))
-            for (int d = 0; d < t; ++d) out[j * t + d] = o[d];
-    }
+    // the coordinate d of the point, written to the slot of the point taken at its first coordinate (or nowhere)
+    int d = 0;
+    uint32_t* slot = nullptr;
+    each_output(g, base + static_cast<uint64_t>(a) * t, (e - a) * t, [&](uint32_t x) {
+        if (d == 0) {
+            slot = nullptr;
+            if (static_cast<uint32_t>(x - lo) < span) {
+                const unsigned long long j = atomicAdd(count, 1ULL);
+                if (j < static_cast<unsigned long long>(cap)) slot = out + j * t;
+            }
+        }
+        if (slot) slot[d] = x;
+        if (++d == t) d = 0;
+    });
 }
 
 // the cell of a coordinate x along a gridded coordinate, and the cell of a point (along the first g)
