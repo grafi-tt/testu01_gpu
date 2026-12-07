@@ -175,10 +175,6 @@ void cp_slab(const Kernels& kn, CpBuffers& buf, const CpGrid& gr, const Params& 
 
 }  // namespace
 
-// The number of the keys equal to an earlier one among the n keys of f (the collisions), by the hash table:
-// the keys stored once if they fit in the memory (for keys costly to make, as those of CollisionPermut),
-// else by the parts of their hashes (equal keys have equal hashes), the keys being made again for every
-// part. Either way the count is the same.
 long long count_equal(const Kernels& kn, Mem& m, long long n, const Launch& f) {
     const long long cap = m.key_cap();
     if (n <= cap) {
@@ -193,9 +189,6 @@ long long count_equal(const Kernels& kn, Mem& m, long long n, const Launch& f) {
     return c;
 }
 
-// The n keys of kbits bits of f, sorted, in increasing parts part_fn(keys, count) (the keys in m.keys.a):
-// all at once if they fit in the memory, else by the parts of their top bits, the keys being made again
-// for every part.
 void sorted_parts(const Kernels& kn, Mem& m, long long n, int kbits, const Launch& f, const PartFn& part_fn) {
     const long long cap = m.key_cap();
     if (n <= cap) {
@@ -210,9 +203,6 @@ void sorted_parts(const Kernels& kn, Mem& m, long long n, int kbits, const Launc
     for (uint64_t part = 0; part < UINT64_C(1) << pb; ++part) sorted_part(kn, m, kbits, f, part_fn, pb, part);
 }
 
-// CollisionOver (and sknuth_Collision, with non-overlapping points): the number of collisions of n overlapping
-// (or non-overlapping) points in 2^(b * t) cells (the points are made again for every pass of the hash table, which is
-// cheaper than storing them; no memory grows with n)
 long long collision_over(const Kernels& kn, Mem& m, const Tuples& tup, const Params& g, Counters& ctr, long long n) {
     const uint64_t stride = tup.overlap ? Counters::stride(n, 1, 0, tup.t - 1) : Counters::stride(n, tup.t, 0),
                    base = ctr.take(stride);
@@ -225,10 +215,6 @@ long long collision_over(const Kernels& kn, Mem& m, const Tuples& tup, const Par
     return m.hash.collisions();
 }
 
-// BirthdaySpacings: the number of collisions among the spacings of n sorted points of b * t bits. If the
-// points don't fit in the memory, they are sorted by the parts of their top bits (made again for every
-// part), and their spacings (hashed) go to buckets on the host by the top bits of their hashes, whose
-// collisions are counted one bucket at a time.
 long long birthday_spacings(const Kernels& kn, Mem& m, const Tuples& tup, const Params& g, Counters& ctr, long long n) {
     const uint64_t stride = Counters::stride(n, tup.t, 0), base = ctr.take(stride);
     const Launch pts = [&](const Sink& sk) { launch(kn.points, kBlocks, kThreads, 0, tup, g, base, stride, n, sk); };
@@ -292,14 +278,6 @@ long long birthday_spacings(const Kernels& kn, Mem& m, const Tuples& tup, const 
     return eq;
 }
 
-// ClosePairs: the sorted distances (in units of 2^-32) of the close pairs of n points of t coordinates
-// (consecutive outputs from the next counters) in the torus, with the maximum norm. TestU01 collects
-// the pairs whose jump W = n (n - 1) / 2 * 2^t * d^t (the volume of the ball of the distance d, times
-// the pairs; an exponential of mean 1 for the closest pair) is at most max(m, the m-th smallest W).
-// They are those among the pairs closer than the distance of W = B, from B = 2m (about 2m pairs),
-// enlarged if fewer than m are found (or reduced if more than kCap are, for a very bad generator). If the
-// points don't fit in the memory, they are taken by slabs of their first coordinate (see cp_slab); the
-// pairs found are the same.
 std::vector<uint32_t> close_pairs(const Kernels& kn, Mem& m, const Params& g, Counters& ctr, long long n, int t,
                                   int mm) {
     const long long nc = n * t;
@@ -352,14 +330,11 @@ std::vector<uint32_t> close_pairs(const Kernels& kn, Mem& m, const Params& g, Co
     }
 }
 
-// The sum of the terms of the Anderson-Darling statistic of TestU01 of the c sorted keys k (u = (k + 1/2) / 2^64) of
-// the ranks off + 1, ..., off + c among n, on GPU (for the fast mode).
 double ad_terms_sum(const unsigned long long* k, long long c, long long off, long long n) {
     return thrust::transform_reduce(thrust::counting_iterator<long long>(0), thrust::counting_iterator<long long>(c),
                                     AdTerm{k, off, n}, 0.0, thrust::plus<double>());
 }
 
-// The sum of the terms log(i - prev) of AppearanceSpacings of the c sorted keys k (block << ibits | index), on GPU.
 double appear_terms_sum(const unsigned long long* k, long long c, int ibits, long long Q) {
     return thrust::transform_reduce(thrust::counting_iterator<long long>(0), thrust::counting_iterator<long long>(c),
                                     AppearTerm{k, ibits, Q}, 0.0, thrust::plus<double>());
