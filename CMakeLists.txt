@@ -17,7 +17,7 @@
 #                             environment variable. Has effect only if TESTU01_GPU_BUILD_TESTU01 is OFF.
 #   TESTU01_GPU_HOST_FLAGS    flags of the host code only (default none, portable), e.g. -march=native for the
 #                             SIMD of the host in the tests on the host (LinearComp)
-#   TESTU01_GPU_EXAMPLES      build the example splitmix_bigcrush (default ON for the top-level project)
+#   TESTU01_GPU_EXAMPLES      build the examples splitmix_bigcrush and pcg64_bigcrush (default ON for the top-level project)
 #   BUILD_SHARED_LIBS         a shared library in place of the static one
 cmake_minimum_required(VERSION 3.21)
 
@@ -27,7 +27,7 @@ set(TESTU01_GPU_BACKEND "" CACHE STRING "the GPU backend: HIP or CUDA (empty: HI
 set_property(CACHE TESTU01_GPU_BACKEND PROPERTY STRINGS "" HIP CUDA)
 
 set(TESTU01_GPU_HOST_FLAGS "" CACHE STRING "flags of the host code only, e.g. -march=native")
-option(TESTU01_GPU_EXAMPLES "build the example splitmix_bigcrush" ${PROJECT_IS_TOP_LEVEL})
+option(TESTU01_GPU_EXAMPLES "build the examples splitmix_bigcrush and pcg64_bigcrush" ${PROJECT_IS_TOP_LEVEL})
 option(TESTU01_GPU_BUILD_TESTU01 "build probdist and mylib of TestU01 from its source" ON)
 
 # auto-detect GPU backend
@@ -142,18 +142,20 @@ else()
 endif()
 
 if(TESTU01_GPU_EXAMPLES)
-  # (HIP: compiled as HIP for hip_runtime.h; CUDA: a C++ program with the runtime of CUDA)
-  if(gpu_lang STREQUAL "HIP")
-    set_source_files_properties(examples/splitmix_bigcrush.cpp PROPERTIES LANGUAGE HIP)
-  endif()
-  add_executable(splitmix_bigcrush examples/splitmix_bigcrush.cpp)
-  set_target_properties(splitmix_bigcrush PROPERTIES ${gpu_lang}_STANDARD 20 ${gpu_lang}_STANDARD_REQUIRED ON ${gpu_lang}_EXTENSIONS OFF)
-  target_compile_features(splitmix_bigcrush PRIVATE cxx_std_20)
-  target_compile_options(splitmix_bigcrush PRIVATE -Wall)
-  if(gpu_lang STREQUAL "CUDA")
-    target_compile_definitions(splitmix_bigcrush PRIVATE TESTU01_GPU_CUDA)
-  endif()
-  target_link_libraries(splitmix_bigcrush PRIVATE testu01_gpu::testu01_gpu ${gpu_runtime})
+  foreach(example splitmix_bigcrush pcg64_bigcrush)
+    # (HIP: compiled as HIP for hip_runtime.h; CUDA: a C++ program with the runtime of CUDA)
+    if(gpu_lang STREQUAL "HIP")
+      set_source_files_properties(examples/${example}.cpp PROPERTIES LANGUAGE HIP)
+    endif()
+    add_executable(${example} examples/${example}.cpp)
+    set_target_properties(${example} PROPERTIES ${gpu_lang}_STANDARD 20 ${gpu_lang}_STANDARD_REQUIRED ON ${gpu_lang}_EXTENSIONS OFF)
+    target_compile_features(${example} PRIVATE cxx_std_20)
+    target_compile_options(${example} PRIVATE -Wall)
+    if(gpu_lang STREQUAL "CUDA")
+      target_compile_definitions(${example} PRIVATE TESTU01_GPU_CUDA)
+    endif()
+    target_link_libraries(${example} PRIVATE testu01_gpu::testu01_gpu ${gpu_runtime})
+  endforeach()
 endif()
 
 # installation: the headers, the library and the package testu01_gpu (find_package(testu01_gpu))

@@ -4,7 +4,7 @@ A library running the tests of [TestU01](http://simul.iro.umontreal.ca/testu01/t
 
 **On a current GPU, BigCrush takes tens of seconds instead of hours on a CPU core.** Most tests make their observations from other outputs than TestU01 does (see [Tests](#tests)), so their p-values agree with those of TestU01 statistically; the tests on the single sequence give the same statistics as TestU01 on the same outputs, or statistics differing only by the order of their floating-point operations (Fourier3, AppearanceSpacings). They screen generators quickly, and sample sizes far beyond those of BigCrush are practical.
 
-Currently only counter-based generators are supported: generators whose output at any position of their sequence can be computed directly.
+The generators supported are counter-based ones, whose output at any position of their sequence can be computed directly, and stateful ones that can jump to any position (e.g. an LCG or PCG, by the binary method).
 
 ## Build
 
@@ -18,7 +18,7 @@ cmake -B build -DCMAKE_HIP_ARCHITECTURES="gfx1030;gfx1100"
 cmake -B build -DTESTU01_GPU_BUILD_TESTU01=OFF -DTestU01_ROOT=/opt/testu01  # an installation of TestU01 instead
 cmake -B build -DTESTU01_GPU_BACKEND=CUDA -DCMAKE_CUDA_ARCHITECTURES="80;89"  # CUDA (default: the GPUs of the build machine)
 cmake -B build -DTESTU01_GPU_HOST_FLAGS=-march=native  # the SIMD of the host for the tests on the host (LinearComp), not portable
-cmake --build build                                  # build/libtestu01_gpu.a and the example build/splitmix_bigcrush
+cmake --build build                                  # build/libtestu01_gpu.a and the examples in build/
 cmake --install build --prefix /opt/testu01_gpu      # the headers, the library and the CMake package
 ```
 
@@ -44,7 +44,18 @@ __device__ inline void testu01_gpu_generate(const testu01_gpu::Params &p, uint64
                                             uint32_t (&out)[testu01_gpu::kLanes]);
 ```
 
-which writes the 32-bit outputs at the positions `pos, pos + 1, ..., pos + kLanes - 1` (kLanes = 16) of the sequence of the parameters `p` (32 words, interpreted by the source as it likes: a key, a seed, a selection of streams, ...). The library compiles its kernels with the source by hiprtc (HIP) or NVRTC (CUDA), so the generator is inlined into them as straight-line code; they have no standard headers, but `uint32_t`, `uint64_t`, `UINT32_C` and `UINT64_C` are available. A source needing the intrinsics of a backend tells them by `__HIPCC_RTC__` and `__CUDACC_RTC__`. For CUDA, the kernels are compiled to a CUBIN for the GPU, or to the PTX of the newest architecture that NVRTC supports below it (then compiled by the driver).
+which writes the 32-bit outputs at the positions `pos, pos + 1, ..., pos + kLanes - 1` (kLanes = 16) of the sequence of the parameters `p` (32 words, interpreted by the source as it likes: a key, a seed, a selection of streams, ...). A stateful generator defines instead the macro `TESTU01_GPU_STATEFUL` and
+
+```cpp
+#define TESTU01_GPU_STATEFUL 1
+__device__ inline void testu01_gpu_seek(const testu01_gpu::Params &p, uint64_t pos, testu01_gpu::State &s);
+__device__ inline void testu01_gpu_next(const testu01_gpu::Params &p, testu01_gpu::State &s,
+                                        uint32_t (&out)[testu01_gpu::kLanes]);
+```
+
+`seek` sets the state `s` (8 words of 64 bits, used as the source likes) to the position `pos` of the sequence of `p` (a jump from its start), and `next` writes the outputs at the kLanes positions from that of `s`, moving `s` past them. Every thread of a kernel seeks once, to the start of its share of consecutive positions, then calls `next` (see [The sequence and the threads](#the-sequence-and-the-threads)); so the jumps are of any length, but one per thread and launch of a kernel: most launches run 2^18 threads, so a share of a test of n outputs is about n / 2^18 outputs, against which the cost of a jump counts. (The library reads a counter-based generator the same way, with the position as the state.) `testu01_gpu::outputs(gen, params, first, count)` gives the outputs as the kernels read them, every thread seeking to its share, to check them against a reference implementation of the generator.
+
+The library compiles its kernels with the source by hiprtc (HIP) or NVRTC (CUDA), so the generator is inlined into them as straight-line code; they have no standard headers, but `uint32_t`, `uint64_t`, `UINT32_C` and `UINT64_C` are available. A source needing the intrinsics of a backend tells them by `__HIPCC_RTC__` and `__CUDACC_RTC__`. For CUDA, the kernels are compiled to a CUBIN for the GPU, or to the PTX of the newest architecture that NVRTC supports below it (then compiled by the driver).
 
 The kernels are compiled at run time, rather than from a header by the compiler of the user's program, for generators that are known only at run time: a search of generators (as the [kernel search of melty2](https://github.com/grafi-tt/melty2/tree/main/search)) tests thousands of candidate structures, given as data, in one process. Each of them is compiled into the kernels as straight-line code, with its constants (e.g. rotation amounts) inlined, without the cost of interpreting the structure on GPU (branches over its operations, and rotation amounts as variables), and the process keeps the GPU context, the plans of the FFTs and the device memory across the candidates, instead of a build and a start of a program for each of them. For a fixed generator, a header implementation compiled with the program would run as fast; the run-time compilation also lets the program be compiled by a host compiler only (C++17, without hipcc or nvcc), linking the prebuilt library, at the cost of the dependency on hiprtc or NVRTC, of the errors of the source found only at run time, and of a few seconds of compilation at every start.
 
@@ -75,7 +86,7 @@ The tests run are a list of their instances, in the order of the list: `TestPara
 
 `run` throws `testu01_gpu::TestFailure` for a test failing completely (e.g. the observations of a test taking far more outputs than expected, for a very bad generator), `std::invalid_argument` for parameters outside the range a test supports (e.g. d > 64 of SimpPoker and CouponCollector, s > 32 or r + s > 32 of the tests taking s bits of an output), and `std::runtime_error` for the errors of HIP and hiprtc (or CUDA and NVRTC).
 
-[examples/splitmix_bigcrush.cpp](examples/splitmix_bigcrush.cpp) tests SplitMix64 as a counter-based generator: `build/splitmix_bigcrush [seed] [scale] [tests|all|@file] [fast] [small|crush|big]` (@file: the instances of a file, by `parse_tests`). [../search/testu01_stest.hip](../search/testu01_stest.hip) tests the ARX structures of melty2, with the streams of counters or keys interleaved by the parameters.
+[examples/splitmix_bigcrush.cpp](examples/splitmix_bigcrush.cpp) tests SplitMix64 as a counter-based generator: `build/splitmix_bigcrush [seed] [scale] [tests|all|@file] [fast] [small|crush|big]` (@file: the instances of a file, by `parse_tests`). [examples/pcg64_bigcrush.cpp](examples/pcg64_bigcrush.cpp) tests PCG64 (XSL RR 128/64, as NumPy) as a stateful generator, by the same arguments, seeking by the binary method; it checks the outputs of the kernels against PCG64 on the host first. [../search/testu01_stest.hip](../search/testu01_stest.hip) tests the ARX structures of melty2, with the streams of counters or keys interleaved by the parameters.
 
 ## Tests
 
@@ -129,7 +140,7 @@ The tests and the instances of the batteries (the numbers of instances below: th
 
 ### The sequence and the threads
 
-Every test, and every replication of it, takes the next range of consecutive positions of the sequence: a single stream, as in TestU01. Within that range, every thread runs the test on its own consecutive piece. Pieces at positions far apart, e.g. differing only in the bits 28 and above, would compare outputs of related counters, which a single stream of TestU01 never does, and weak counter-based generators fail such comparisons in their low bits. The pieces are generous in length (12 standard deviations of the values used, and more for a few observations with heavy tails), so a thread rarely runs out of its piece; a thread that does makes the test fail completely (`TestFailure`).
+Every test, and every replication of it, takes the next range of consecutive positions of the sequence: a single stream, as in TestU01. Within that range, every thread runs the test on its own consecutive piece, seeking to its start once (a jump of a stateful generator) and reading on from there. Pieces at positions far apart, e.g. differing only in the bits 28 and above, would compare outputs of related counters, which a single stream of TestU01 never does, and weak counter-based generators fail such comparisons in their low bits. The pieces are generous in length (12 standard deviations of the values used, and more for a few observations with heavy tails), so a thread rarely runs out of its piece; a thread that does makes the test fail completely (`TestFailure`).
 
 Most tests make each observation from the consecutive positions of one thread (an observation never spans threads), and count the observations in histograms on GPU. Their statistics come from other outputs than those of TestU01, and agree with it only statistically.
 

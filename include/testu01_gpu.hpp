@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // testu01_gpu: the tests of TestU01 on a GPU by HIP (ROCm) or CUDA, with the instances of its batteries SmallCrush,
-// Crush and BigCrush, for a counter-based generator (a generator computing the output at any position of its sequence).
-// See README.md.
+// Crush and BigCrush, for a counter-based generator (a generator computing the output at any position of its sequence)
+// or a stateful one that can jump to any position. See README.md.
 //
 // Usage:
 //
@@ -14,14 +14,25 @@
 //   const auto tests = testu01_gpu::suite_tests(testu01_gpu::Suite::kBigCrush);  // the instances of the tests
 //   const testu01_gpu::Summary s = battery.run(gen, params, tests, o);
 //
-// The source of the generator defines, in the global namespace,
+// The source of a counter-based generator defines, in the global namespace,
 //
 //   __device__ inline void testu01_gpu_generate(const testu01_gpu::Params &p, uint64_t pos,
 //                                               uint32_t (&out)[testu01_gpu::kLanes])
 //
-// writing the 32-bit outputs at the positions pos, pos + 1, ..., pos + kLanes - 1 of the sequence. It is
-// compiled after the device code of the library, so it is inlined into the kernels; hiprtc and NVRTC
-// have no standard headers, but uint32_t, uint64_t, UINT32_C and UINT64_C are available.
+// writing the 32-bit outputs at the positions pos, pos + 1, ..., pos + kLanes - 1 of the sequence. That of a stateful
+// generator defines the macro TESTU01_GPU_STATEFUL and
+//
+//   __device__ inline void testu01_gpu_seek(const testu01_gpu::Params &p, uint64_t pos, testu01_gpu::State &s)
+//   __device__ inline void testu01_gpu_next(const testu01_gpu::Params &p, testu01_gpu::State &s,
+//                                           uint32_t (&out)[testu01_gpu::kLanes])
+//
+// seek sets the state s (kStateWords 64-bit words, as the source likes) to the position pos (a jump from the start of
+// the sequence of p), and next writes the outputs at the kLanes positions from that of s and moves s past them. Every
+// thread of a kernel seeks once, to the start of its share of consecutive positions, and calls next from there (most
+// kernels run 2^18 threads, so a share is about n / 2^18 outputs of a test of n outputs). The source
+// is compiled after the device code of the library, so it is inlined into the kernels; hiprtc and NVRTC have no
+// standard headers, but uint32_t, uint64_t, UINT32_C and UINT64_C are available. outputs() reads the sequence as the
+// kernels do, to check a generator against a reference implementation.
 #pragma once
 
 #include <cmath>
@@ -138,5 +149,10 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+// The count outputs of the sequence of the generator from the position first, read as the kernels read them: every
+// thread takes a share of them, seeking to its first position. For checking a generator against a reference
+// implementation (e.g. the seek of a stateful generator, at the positions where the shares start).
+std::vector<uint32_t> outputs(const Generator& gen, const Params& params, uint64_t first, size_t count);
 
 }  // namespace testu01_gpu

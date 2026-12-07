@@ -1256,4 +1256,16 @@ Summary Battery::run(const Generator& gen, const Params& g, const Options& o) {
     return run(gen, g, select_tests(suite_tests(o.suite, o.scale), o.tests), o);
 }
 
+std::vector<uint32_t> outputs(const Generator& gen, const Params& params, uint64_t first, size_t count) {
+    std::vector<uint32_t> x(count);
+    if (count == 0) return x;
+    uint32_t* d_out;
+    CK(gpuMalloc(reinterpret_cast<void**>(&d_out), sizeof(uint32_t) * count));
+    launch(gen.impl().cp_outputs, kBlocks, kThreads, 0, params, first, static_cast<long long>(count), d_out);
+    const auto copied = gpuMemcpy(x.data(), d_out, sizeof(uint32_t) * count, gpuMemcpyDeviceToHost);
+    (void)gpuFree(d_out);
+    CK(copied);
+    return x;
+}
+
 }  // namespace testu01_gpu

@@ -39,4 +39,14 @@ struct Params {
     uint32_t w[kParamWords];
 };
 
+//! the words of the state of a stateful generator
+constexpr int kStateWords = 8;
+
+/**
+ * @brief The state of a stateful generator in a thread (its words as the source uses them, e.g. a 128-bit LCG state).
+ */
+struct State {
+    uint64_t w[kStateWords];
+};
+
 }  // namespace testu01_gpu

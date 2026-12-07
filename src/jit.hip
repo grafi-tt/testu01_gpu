@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The run-time compilation of the kernels: the device code (device.hpp) followed by the source of the generator,
-// compiled by hiprtc (or NVRTC) for the current device and loaded as a module (Generator::Impl of jit.hpp).
+// The run-time compilation of the kernels: the device code (device.hpp) followed by the source of the generator (and
+// the stateful functions of a counter-based one), compiled by hiprtc (or NVRTC) for the current device and loaded as a
+// module (Generator::Impl of jit.hpp).
 #include "jit.hpp"
 
 #include <string>
@@ -20,6 +21,21 @@ constexpr char kDeviceSource[] =
 constexpr char kParamsSource[] =
 #include "params.inc"
     ;
+
+// after the source: a counter-based generator (without TESTU01_GPU_STATEFUL) read as a stateful one, of the position
+// as the state
+constexpr char kCounterSource[] = R"(
+#ifndef TESTU01_GPU_STATEFUL
+__device__ inline void testu01_gpu_seek(const testu01_gpu::Params&, uint64_t pos, testu01_gpu::State& s) {
+    s.w[0] = pos;
+}
+__device__ inline void testu01_gpu_next(const testu01_gpu::Params& p, testu01_gpu::State& s,
+                                        uint32_t (&out)[testu01_gpu::kLanes]) {
+    testu01_gpu_generate(p, s.w[0], out);
+    s.w[0] += testu01_gpu::kLanes;
+}
+#endif
+)";
 
 #ifdef TESTU01_GPU_CUDA
 // NVRTC: the program of the source (with the header testu01_gpu_params.hpp) compiled for the current device, as
@@ -109,7 +125,9 @@ std::vector<char> compile_program(const std::string& src) {
 }  // namespace
 
 Generator::Impl::Impl(const std::string& source, const std::string& name) {
-    const std::string src = std::format("{}\n#line 1 \"{}\"\n{}", std::string_view(kDeviceSource), name, source);
+    const std::string src =
+        std::format("{}\n#line 1 \"{}\"\n{}\n#line 1 \"testu01_gpu_counter\"{}", std::string_view(kDeviceSource), name,
+                    source, std::string_view(kCounterSource));
     const std::vector<char> code = compile_program(src);
 #ifdef TESTU01_GPU_CUDA
     CK(cudaFree(nullptr));  // the primary context of the device, current for the driver API
