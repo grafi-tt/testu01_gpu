@@ -39,6 +39,9 @@ ExternalProject_Add(testu01_external
   PREFIX ${testu01_prefix}/work
   INSTALL_DIR ${testu01_prefix}
   BUILD_IN_SOURCE ON  # (its Makefiles run tcode from the source directory)
+  # install-sh is not executable in the archive, and configure takes it for mkdir -p if it doesn't know the mkdir of
+  # the system (e.g. that of uutils coreutils)
+  PATCH_COMMAND chmod +x <SOURCE_DIR>/install-sh
   CONFIGURE_COMMAND <SOURCE_DIR>/configure --prefix=<INSTALL_DIR> --disable-shared --with-pic
                     "CC=${CMAKE_C_COMPILER}" "CFLAGS=${testu01_cflags}"
   BUILD_COMMAND ${make} tcode
