@@ -17,7 +17,7 @@
 #                             environment variable. Has effect only if TESTU01_GPU_BUILD_TESTU01 is OFF.
 #   TESTU01_GPU_HOST_FLAGS    flags of the host code only (default none, portable), e.g. -march=native for the
 #                             SIMD of the host in the tests on the host (LinearComp)
-#   TESTU01_GPU_EXAMPLES      build the examples splitmix_bigcrush and pcg64_bigcrush (default ON for the top-level project)
+#   TESTU01_GPU_EXAMPLES      build the examples splitmix_bigcrush, pcg64_bigcrush and xorshift_bigcrush (default ON for the top-level project)
 #   BUILD_SHARED_LIBS         a shared library in place of the static one
 cmake_minimum_required(VERSION 3.21)
 
@@ -27,7 +27,7 @@ set(TESTU01_GPU_BACKEND "" CACHE STRING "the GPU backend: HIP or CUDA (empty: HI
 set_property(CACHE TESTU01_GPU_BACKEND PROPERTY STRINGS "" HIP CUDA)
 
 set(TESTU01_GPU_HOST_FLAGS "" CACHE STRING "flags of the host code only, e.g. -march=native")
-option(TESTU01_GPU_EXAMPLES "build the examples splitmix_bigcrush and pcg64_bigcrush" ${PROJECT_IS_TOP_LEVEL})
+option(TESTU01_GPU_EXAMPLES "build the examples splitmix_bigcrush, pcg64_bigcrush and xorshift_bigcrush" ${PROJECT_IS_TOP_LEVEL})
 option(TESTU01_GPU_BUILD_TESTU01 "build probdist and mylib of TestU01 from its source" ON)
 
 # auto-detect GPU backend
@@ -142,7 +142,7 @@ else()
 endif()
 
 if(TESTU01_GPU_EXAMPLES)
-  foreach(example splitmix_bigcrush pcg64_bigcrush)
+  foreach(example splitmix_bigcrush pcg64_bigcrush xorshift_bigcrush)
     # (HIP: compiled as HIP for hip_runtime.h; CUDA: a C++ program with the runtime of CUDA)
     if(gpu_lang STREQUAL "HIP")
       set_source_files_properties(examples/${example}.cpp PROPERTIES LANGUAGE HIP)
