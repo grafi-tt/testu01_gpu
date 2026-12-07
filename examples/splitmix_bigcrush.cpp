@@ -62,17 +62,19 @@ int main(int argc, char **argv) {
     try {
         const std::vector<std::string_view> args(argv + 1, argv + argc);
         const uint64_t seed = args.size() > 0 ? number<uint64_t>(args[0]) : 1;
+        const double scale = args.size() > 1 ? number<double>(args[1]) : 1;
         testu01_gpu::Options o;
-        if (args.size() > 1) o.scale = number<double>(args[1]);
-        if (args.size() > 2 && args[2] != "all") o.tests = args[2];
         if (args.size() > 3) o.fast = number<int>(args[3]) != 0;
+        testu01_gpu::Suite suite = testu01_gpu::Suite::kBigCrush;
         if (args.size() > 4) {
             const std::string_view b = args[4];
-            if (b == "small") o.suite = testu01_gpu::Suite::kSmallCrush;
-            else if (b == "crush") o.suite = testu01_gpu::Suite::kCrush;
-            else if (b == "big") o.suite = testu01_gpu::Suite::kBigCrush;
-            else throw std::invalid_argument(std::format("battery: small, crush or big, not {}", b));
+            if (b == "small") suite = testu01_gpu::Suite::kSmallCrush;
+            else if (b == "crush") suite = testu01_gpu::Suite::kCrush;
+            else if (b != "big") throw std::invalid_argument(std::format("battery: small, crush or big, not {}", b));
         }
+        // the instances of the battery, of the tests named
+        std::vector<testu01_gpu::TestParams> tests = testu01_gpu::suite_tests(suite, scale);
+        if (args.size() > 2 && args[2] != "all") tests = testu01_gpu::select_tests(tests, args[2]);
         o.report = [](const testu01_gpu::Result &r) {
             std::cout << testu01_gpu::format(r) << std::endl;
         };
@@ -87,7 +89,7 @@ int main(int argc, char **argv) {
         params.w[0] = static_cast<uint32_t>(seed);
         params.w[1] = static_cast<uint32_t>(seed >> 32);
         testu01_gpu::Battery battery;
-        const testu01_gpu::Summary s = battery.run(gen, params, o);
+        const testu01_gpu::Summary s = battery.run(gen, params, tests, o);
         std::cout << std::format("summary\tmin_p={:.3g}\tmax_p={:.6g}\tflagged={}\n", s.min_p, s.max_p, s.flagged);
         return 0;
     } catch (const std::exception &e) {

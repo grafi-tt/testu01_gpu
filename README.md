@@ -54,14 +54,18 @@ The kernels are compiled at run time, rather than from a header by the compiler 
 const testu01_gpu::Generator gen(source);  // compiles the kernels (a few seconds), reused across runs
 testu01_gpu::Params params{};              // e.g. the key in params.w[0..]
 testu01_gpu::Battery battery;              // the device memory, allocated as needed and kept
-testu01_gpu::Options o;                    // tests (default all), scale, first position, limit
+testu01_gpu::Options o;                    // first position, limit, memory, report
 o.report = [](const testu01_gpu::Result &r) { std::cout << testu01_gpu::format(r) << std::endl; };
-const testu01_gpu::Summary s = battery.run(gen, params, o);  // min_p, max_p, max_z, flagged
+std::vector<testu01_gpu::TestParams> tests = testu01_gpu::suite_tests(testu01_gpu::Suite::kBigCrush);
+const testu01_gpu::Summary s = battery.run(gen, params, tests, o);  // min_p, max_p, max_z, flagged
 ```
 
-* `Options::suite`: the battery whose instances of the tests run: `Suite::kSmallCrush`, `Suite::kCrush` or `Suite::kBigCrush` (the default).
-* `Options::tests`: the comma-separated names of the tests to run (`testu01_gpu::kAllTests` by default, in the order below); a test without instances in the battery runs nothing.
-* `Options::scale`: multiplies the sample sizes `n` of the battery (e.g. 16 for 16 times the samples).
+The tests run are a list of their instances, in the order of the list: `TestParams` is a `std::variant` of a struct of the parameters per test (`PokerParams{n, r, d, k}`, `CouponParams{n, r, d}`, ..., see [include/testu01_gpu_tests.hpp](include/testu01_gpu_tests.hpp)), with the names of TestU01 (an instance is a line of bbattery.c).
+
+* `suite_tests(suite, scale)`: the instances of a battery, `Suite::kSmallCrush`, `Suite::kCrush` or `Suite::kBigCrush`, in the order below; `scale` multiplies their sample sizes (e.g. 16 for 16 times the samples: n, the number of matrices of MatrixRank, K of AppearanceSpacings, and the number N of the sums of SampleMean and of the sequences of Fourier3 and LempelZiv).
+* `select_tests(tests, names)`: the instances of the tests named, comma-separated (as in `testu01_gpu::kAllTests`).
+* A list made or changed by hand runs as well, e.g. `tests.push_back(testu01_gpu::PokerParams{100000000, 0, 64, 64})`. `run` checks the parameters of all the instances (`validate`) before running any.
+* `battery.run(gen, params, o)` runs `select_tests(suite_tests(o.suite, o.scale), o.tests)` of `Options::suite` (BigCrush by default), `Options::tests` (all by default) and `Options::scale` (1 by default).
 * `Options::first`: the first position used. Every test and replication takes the next range of consecutive positions, as TestU01 takes the outputs of a single stream in turn (so the positions of a test depend on the tests run before it).
 * `Options::limit`: stops the tests once a z-score is above it, for searches rejecting such a generator anyway.
 * `Options::memory`: the device memory of the large tests (2 GiB by default). The tests whose memory would grow with the samples make their points again by parts beyond it, or batch their work within it (the column memory of [Tests](#tests); see [The memory budget](#the-memory-budget)), so any scale runs in a fixed device memory; the results are the same for any budget.

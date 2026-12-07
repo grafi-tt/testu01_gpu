@@ -11,7 +11,8 @@
 //   testu01_gpu::Battery battery;          // the device memory, reused across the runs
 //   testu01_gpu::Options o;
 //   o.report = [](const testu01_gpu::Result &r) { std::cout << testu01_gpu::format(r) << std::endl; };
-//   const testu01_gpu::Summary s = battery.run(gen, params, o);
+//   const auto tests = testu01_gpu::suite_tests(testu01_gpu::Suite::kBigCrush);  // the instances of the tests
+//   const testu01_gpu::Summary s = battery.run(gen, params, tests, o);
 //
 // The source of the generator defines, in the global namespace,
 //
@@ -28,13 +29,12 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "testu01_gpu_params.hpp"
+#include "testu01_gpu_tests.hpp"
 
 namespace testu01_gpu {
-
-// the names of all the tests, comma-separated, in the order they run
-extern const char kAllTests[];
 
 // A generator: the kernels of the tests compiled with its source by hiprtc (or NVRTC) for the current device,
 // and loaded as a module. Compiling takes a few seconds; the kernels are reused across runs.
@@ -97,13 +97,12 @@ struct Summary {
     }
 };
 
-// the batteries of TestU01 whose instances of the tests (their parameters) run
-enum class Suite { kSmallCrush, kCrush, kBigCrush };
-
 struct Options {
-    Suite suite = Suite::kBigCrush;   // the battery
-    std::string tests = kAllTests;    // the tests to run (comma-separated names of kAllTests; those of the battery run)
-    double scale = 1;                 // multiplies the sample sizes n of the battery
+    // the instances run by Battery::run without a list of them: select_tests(suite_tests(suite, scale), tests)
+    Suite suite = Suite::kBigCrush;  // the battery
+    std::string tests = kAllTests;   // the tests to run (comma-separated names of kAllTests; those of the battery run)
+    double scale = 1;                // multiplies the sample sizes of the battery (see suite_tests)
+
     uint64_t first = 0;               // the first position of the sequence used by the tests
     double limit = HUGE_VAL;          // stop the tests once a z-score is above it (for searches)
     size_t memory = size_t(2) << 30;  // the device memory of the large tests (bytes): beyond it, they make their
@@ -127,9 +126,11 @@ public:
     ~Battery();
     Battery(const Battery&) = delete;
     Battery& operator=(const Battery&) = delete;
-    // Run the tests on the sequence of the generator and the parameters. Every test (and replication)
-    // takes the next range of consecutive positions from o.first, as TestU01 takes the outputs of a single
-    // stream.
+    // Run the instances of the tests, in their order, on the sequence of the generator and the parameters. Every
+    // test (and replication) takes the next range of consecutive positions from o.first, as TestU01 takes the
+    // outputs of a single stream. The instances are checked by validate before any of them runs.
+    Summary run(const Generator& gen, const Params& params, const std::vector<TestParams>& tests, const Options& o);
+    // Run the instances of o.suite, o.tests and o.scale.
     Summary run(const Generator& gen, const Params& params, const Options& o);
 
 private:
