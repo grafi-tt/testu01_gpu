@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0 AND LicenseRef-TestU01
+// SPDX-License-Identifier: Apache-2.0
 //
 // testu01_gpu: the tests of BigCrush, implemented on GPU (LinearComp and LempelZiv on the host) (see README.md for the tests and their differences from TestU01).
 //

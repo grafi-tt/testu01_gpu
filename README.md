@@ -299,4 +299,4 @@ Leaving out the discrete statistics, each of the 150 statistics was tested by a 
 
 ## License
 
-Apache License 2.0 ([LICENSE](LICENSE)). The tests are reimplemented after the source code of TestU01, and the library links its probdist and mylib libraries, so it is also subject to the license of TestU01 ([LICENSE.TestU01](LICENSE.TestU01)), which permits only non-commercial use; see [NOTICE](NOTICE).
+Apache License 2.0 ([LICENSE](LICENSE)).

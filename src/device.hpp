@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0 AND LicenseRef-TestU01
+// SPDX-License-Identifier: Apache-2.0
 //
 // The device code of testu01_gpu: the tests as state machines over the outputs, and the kernels. The
 // library compiles it at run time by hiprtc (or NVRTC for CUDA), followed by the source of the generator (see Generator in

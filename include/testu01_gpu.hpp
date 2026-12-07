@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0 AND LicenseRef-TestU01
+// SPDX-License-Identifier: Apache-2.0
 //
 // testu01_gpu: the tests of TestU01 on a GPU by HIP (ROCm) or CUDA, with the instances of its batteries SmallCrush, Crush and
 // BigCrush, for a counter-based generator (a generator computing the output at any position of its sequence). See README.md.
