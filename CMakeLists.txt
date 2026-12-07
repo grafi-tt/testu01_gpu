@@ -98,8 +98,8 @@ foreach(pair "src/device.hpp;device.inc" "include/testu01_gpu_params.hpp;params.
   add_custom_command(
     OUTPUT ${gen}/${out}
     COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/${in} -DOUT=${gen}/${out}
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${in} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConvertToStringLiteral.cmake
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${in} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConvertToStringLiteral.cmake
     COMMENT "Embedding ${in}"
   )
 endforeach()
