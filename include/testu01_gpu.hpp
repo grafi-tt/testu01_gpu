@@ -58,14 +58,15 @@ enum class Stat {
     kPoisson,          // stat: the number of collisions, mean: its mean
     kNormal,           // stat: a standard normal z
     kAndersonDarling,  // stat: A^2
-    kClosePairs,       // stat: a statistic of ClosePairs (NP, mNP, ... in params)
-    kDiscrete,         // a p-value only (the longest run of LongestHeadRun)
+    kClosePairs,       // stat: a statistic of ClosePairs (NP, mNP, ... in statistic)
+    kDiscrete,         // stat: an integer of a discrete distribution (e.g. the longest run of LongestHeadRun)
 };
 
 // a statistic of a test
 struct Result {
-    std::string test;    // the short name (e.g. "poker", "collover")
-    std::string params;  // the parameters (e.g. "n=400000000 r=0 d=8 k=8")
+    std::string test;       // the name of the test (e.g. "poker", "collision", as in kAllTests)
+    std::string params;     // the parameters of the instance (e.g. "n=400000000 r=0 d=8 k=8", as to_string)
+    std::string statistic;  // the statistic, for a test of several (e.g. "AD" of MaxOft, "mNP2S" of ClosePairs)
     Stat kind;
     double stat = 0, mean = 0;
     long df = 0;
@@ -74,8 +75,8 @@ struct Result {
     double seconds = 0;  // the time of the test
 };
 
-// the line of a result, as TestU01 prints it in spirit: a p-value outside [0.001, 0.999] is marked
-// with *****
+// the line of a result, as TestU01 prints it in spirit: the instance (as to_string, so that it can be given back to
+// parse_test), the statistic and its p-value, marked with ***** outside [0.001, 0.999]
 std::string format(const Result& r);
 
 // the smallest and the largest p-values, the largest z-score, and the number of p-values outside

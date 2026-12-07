@@ -65,6 +65,7 @@ The tests run are a list of their instances, in the order of the list: `TestPara
 * `suite_tests(suite, scale)`: the instances of a battery, `Suite::kSmallCrush`, `Suite::kCrush` or `Suite::kBigCrush`, in the order below; `scale` multiplies their sample sizes (e.g. 16 for 16 times the samples: n, the number of matrices of MatrixRank, K of AppearanceSpacings, and the number N of the sums of SampleMean and of the sequences of Fourier3 and LempelZiv).
 * `select_tests(tests, names)`: the instances of the tests named, comma-separated (as in `testu01_gpu::kAllTests`).
 * A list made or changed by hand runs as well, e.g. `tests.push_back(testu01_gpu::PokerParams{100000000, 0, 64, 64})`. `run` checks the parameters of all the instances (`validate`) before running any.
+* `to_string(t)`, `parse_test(line)` and `parse_tests(text)`: an instance as a line of text, its test and its parameters as key=value with the keys of TestU01, e.g. `poker n=400000 r=24 d=64 k=64` or `collision N=30 n=20000000 r=0 d=2^21 t=2` (d=2^21 also as d=2097152, n=2e7 as n=20000000). `parse_tests` reads a line per instance, skipping the blank lines and those starting with `#`. A result shows its instance so (`Result::test` and `Result::params`; `format` starts its line with them, then the statistic of a test of several, e.g. `AD` of MaxOft or `mNP2S` of ClosePairs), so the lines of the results give the instances to run again.
 * `battery.run(gen, params, o)` runs `select_tests(suite_tests(o.suite, o.scale), o.tests)` of `Options::suite` (BigCrush by default), `Options::tests` (all by default) and `Options::scale` (1 by default).
 * `Options::first`: the first position used. Every test and replication takes the next range of consecutive positions, as TestU01 takes the outputs of a single stream in turn (so the positions of a test depend on the tests run before it).
 * `Options::limit`: stops the tests once a z-score is above it, for searches rejecting such a generator anyway.
@@ -74,7 +75,7 @@ The tests run are a list of their instances, in the order of the list: `TestPara
 
 `run` throws `testu01_gpu::TestFailure` for a test failing completely (e.g. the observations of a test taking far more outputs than expected, for a very bad generator), `std::invalid_argument` for parameters outside the range a test supports (e.g. d > 64 of SimpPoker and CouponCollector, s > 32 or r + s > 32 of the tests taking s bits of an output), and `std::runtime_error` for the errors of HIP and hiprtc (or CUDA and NVRTC).
 
-[examples/splitmix_bigcrush.cpp](examples/splitmix_bigcrush.cpp) tests SplitMix64 as a counter-based generator: `build/splitmix_bigcrush [seed] [scale] [tests|all] [fast] [small|crush|big]`. [../search/testu01_stest.hip](../search/testu01_stest.hip) tests the ARX structures of melty2, with the streams of counters or keys interleaved by the parameters.
+[examples/splitmix_bigcrush.cpp](examples/splitmix_bigcrush.cpp) tests SplitMix64 as a counter-based generator: `build/splitmix_bigcrush [seed] [scale] [tests|all|@file] [fast] [small|crush|big]` (@file: the instances of a file, by `parse_tests`). [../search/testu01_stest.hip](../search/testu01_stest.hip) tests the ARX structures of melty2, with the streams of counters or keys interleaved by the parameters.
 
 ## Tests
 

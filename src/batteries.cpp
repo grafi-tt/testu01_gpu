@@ -303,15 +303,30 @@ void validate_one(const PeriodsInStringsParams& p) {
     check(p.s >= 2 && p.s <= 32 && p.r >= 0 && p.r + p.s <= 32, "periods: s must be in [2, 32], and r + s <= 32");
 }
 void validate_one(const LempelZivParams& p) {
-    check(p.k >= 3 && p.k <= 28, "lempelziv: k must be in [3, 28]");
+    check(p.lg_n >= 3 && p.lg_n <= 28, "lempelziv: n must be in [2^3, 2^28]");
 }
 template <class T>
 void validate_one(const T&) {}
 
+// the parameters of all the tests: the sizes at least 1 (else the functions of TestU01 exit the process), and r the
+// bits dropped from an output
+template <class T>
+void validate_common(const T& p) {
+    if constexpr (requires { p.N; }) check(p.N >= 1, std::format("{}: N must be at least 1", T::name));
+    if constexpr (requires { p.n; }) check(p.n >= 1, std::format("{}: n must be at least 1", T::name));
+    if constexpr (requires { p.K; }) check(p.K >= 1, std::format("{}: K must be at least 1", T::name));
+    if constexpr (requires { p.r; }) check(p.r >= 0 && p.r <= 31, std::format("{}: r must be in [0, 31]", T::name));
+}
+
 }  // namespace
 
 void validate(const TestParams& t) {
-    std::visit([](const auto& p) { validate_one(p); }, t);
+    std::visit(
+        [](const auto& p) {
+            validate_common(p);
+            validate_one(p);
+        },
+        t);
 }
 
 }  // namespace testu01_gpu

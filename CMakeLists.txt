@@ -106,7 +106,8 @@ endforeach()
 
 # the host code, compiled as HIP or CUDA (for the kernels of rocThrust or Thrust; the statistics on the host too, as
 # rocThrust adds -x hip to every source of the target)
-set(sources src/testu01_gpu.hip src/jit.hip src/memory.hip src/statistics.cpp src/batteries.cpp)
+set(sources src/testu01_gpu.hip src/jit.hip src/memory.hip src/statistics.cpp src/batteries.cpp
+            src/test_text.cpp)
 set_source_files_properties(${sources} PROPERTIES LANGUAGE ${gpu_lang})
 add_library(testu01_gpu ${sources} ${gen}/device.inc ${gen}/params.inc)
 add_library(testu01_gpu::testu01_gpu ALIAS testu01_gpu)

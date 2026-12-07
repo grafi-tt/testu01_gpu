@@ -10,9 +10,14 @@
 //
 // Every struct has the name of its test (static name, as in kAllTests). The tests of a single statistic (N = 1 in
 // TestU01, without a member N) take no replications. See README.md for the tests and their differences from TestU01.
+//
+// An instance is written as a line of text, its name and its parameters as key=value (to_string, parse_test), e.g.
+// "poker n=400000 r=24 d=64 k=64", as the results show it: the keys are those of TestU01, and the members lg_x are
+// written x=2^lg_x (beta=2^-lg_beta), e.g. "collision N=30 n=20000000 r=0 d=2^21 t=2"; a bool is 0 or 1.
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -51,28 +56,28 @@ struct MaxOftParams {
     int d, t;
 };
 
-// smarsa_CollisionOver (d = 2^b): the collisions of n overlapping points of t values in d^t cells
+// smarsa_CollisionOver (d = 2^lg_d): the collisions of n overlapping points of t values in d^t cells
 struct CollisionOverParams {
     static constexpr std::string_view name = "collision";
     int N;
     long long n;
-    int r, b, t;
+    int r, lg_d, t;
 };
 
-// sknuth_Collision (d = 2^b): the collisions of n non-overlapping points of t values in d^t cells
+// sknuth_Collision (d = 2^lg_d): the collisions of n non-overlapping points of t values in d^t cells
 struct CollisionParams {
     static constexpr std::string_view name = "kcollision";
     int N;
     long long n;
-    int r, b, t;
+    int r, lg_d, t;
 };
 
-// smarsa_BirthdaySpacings (d = 2^b, p = 1): the collisions of the spacings of n points of t values in d^t cells
+// smarsa_BirthdaySpacings (d = 2^lg_d, p = 1): the collisions of the spacings of n points of t values in d^t cells
 struct BirthdaySpacingsParams {
     static constexpr std::string_view name = "birthday";
     int N;
     long long n;
-    int r, b, t;
+    int r, lg_d, t;
 };
 
 // snpair_ClosePairs (r = 0, p = 0, m = 30): the close pairs of n points in the torus [0, 1)^t; mNP2S is reported if
@@ -109,11 +114,11 @@ struct RunParams {
     bool up;
 };
 
-// smarsa_SerialOver (N = 1, d = 2^b): the overlapping t-tuples of n values in d^t cells
+// smarsa_SerialOver (N = 1, d = 2^lg_d): the overlapping t-tuples of n values in d^t cells
 struct SerialOverParams {
     static constexpr std::string_view name = "serial";
     long long n;
-    int r, b, t;
+    int r, lg_d, t;
 };
 
 // sknuth_CollisionPermut: the collisions of the orders of n points of t values among the t! cells
@@ -237,11 +242,11 @@ struct SumCollectorParams {
     int r, g;
 };
 
-// sspectral_Fourier3: the Fourier coefficients of N sequences of 2^k bits
+// sspectral_Fourier3: the Fourier coefficients of N sequences of n = 2^lg_n bits
 struct Fourier3Params {
     static constexpr std::string_view name = "fourier";
     long long N;
-    int k, r, s;
+    int lg_n, r, s;
 };
 
 // scomp_LinearComp (N = 1): the linear complexity profile of n bits (the jumps and their sizes)
@@ -266,10 +271,10 @@ struct AppearanceSpacingsParams {
     int r, s, L;
 };
 
-// scomp_LempelZiv: the words of the LZ78 parsing of N sequences of 2^k bits (2^k <= 2^28, the tables of TestU01)
+// scomp_LempelZiv: the words of the LZ78 parsing of N sequences of n = 2^lg_n bits (n <= 2^28, the tables of TestU01)
 struct LempelZivParams {
     static constexpr std::string_view name = "lempelziv";
-    int N, k, r, s;
+    int N, lg_n, r, s;
 };
 
 // an instance of a test
@@ -297,6 +302,18 @@ std::vector<TestParams> suite_tests(Suite suite, double scale = 1);
 
 // the instances of the tests named in names (comma-separated, as in kAllTests), in their order in tests
 std::vector<TestParams> select_tests(const std::vector<TestParams>& tests, std::string_view names);
+
+// The line of an instance: its name and its parameters, e.g. "poker n=400000 r=24 d=64 k=64".
+std::string to_string(const TestParams& t);
+
+// The instance of a line of to_string. Every parameter is given once (but np2s of ClosePairs, 1 if not), in any
+// order; d=2^k may also be written as the number (d=256), and a number as 2^k or 1e6. Throws std::invalid_argument for
+// a malformed line, or one that validate rejects.
+TestParams parse_test(std::string_view line);
+
+// The instances of the lines of a text (e.g. a file), one per line; the blank lines and those starting with # are
+// skipped. The errors give the number of the line.
+std::vector<TestParams> parse_tests(std::string_view text);
 
 // Throws std::invalid_argument for the parameters of an instance outside the range its test supports (e.g. d > 64 of
 // SimpPoker, s > 32 or r + s > 32 of the tests taking s bits of an output). Battery::run checks every instance first.

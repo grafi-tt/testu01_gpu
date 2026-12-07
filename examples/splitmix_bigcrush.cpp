@@ -3,7 +3,9 @@
 // splitmix_bigcrush [seed] [scale] [tests] [fast] [battery] : run the tests of testu01_gpu on the upper 32 bits of
 // SplitMix64, as a counter-based generator: the output at the position i is that of the state
 // seed + (i + 1) * 0x9e3779b97f4a7c15. An example of the library, and a check of the tests on a good
-// generator (the p-values are uniform). tests "all" runs all of them; battery is small, crush or big (default, BigCrush).
+// generator (the p-values are uniform). tests "all" runs all of them, or the comma-separated names of some, of the
+// battery small, crush or big (default, BigCrush); or @file the instances of a file, one per line as the results show
+// them (e.g. "poker n=400000 r=24 d=64 k=64"; scale and battery are then ignored).
 // The generator source is the same for HIP and CUDA (TESTU01_GPU_CUDA).
 #ifdef TESTU01_GPU_CUDA
 #include <cuda_runtime.h>
@@ -15,7 +17,9 @@
 #include <cstdint>
 #include <exception>
 #include <format>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -74,7 +78,13 @@ int main(int argc, char **argv) {
         }
         // the instances of the battery, of the tests named
         std::vector<testu01_gpu::TestParams> tests = testu01_gpu::suite_tests(suite, scale);
-        if (args.size() > 2 && args[2] != "all") tests = testu01_gpu::select_tests(tests, args[2]);
+        if (args.size() > 2 && args[2].starts_with("@")) {
+            std::ifstream in{std::string(args[2].substr(1))};
+            if (!in) throw std::invalid_argument(std::format("cannot read {}", args[2].substr(1)));
+            tests = testu01_gpu::parse_tests(std::string(std::istreambuf_iterator<char>(in), {}));
+        } else if (args.size() > 2 && args[2] != "all") {
+            tests = testu01_gpu::select_tests(tests, args[2]);
+        }
         o.report = [](const testu01_gpu::Result &r) {
             std::cout << testu01_gpu::format(r) << std::endl;
         };

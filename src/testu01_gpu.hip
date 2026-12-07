@@ -115,6 +115,12 @@ public:
     Session(const Kernels& kn, Mem& mem, const Params& g, const Options& o)
         : kn(kn), mem(mem), g(g), o(o), ctr(o.first) {}
 
+    // the instance run next, named in its results (its test and parameters, as to_string)
+    void begin(const TestParams& t) {
+        test_ = test_name(t);
+        params_ = to_string(t).substr(test_.size() + 1);
+    }
+
     // an instance of a test
     void run(const PokerParams& p);
     void run(const CouponParams& p);
@@ -160,12 +166,11 @@ private:
     void start_timer() { t0_ = std::chrono::steady_clock::now(); }
     double seconds() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0_).count(); }
 
-    void emit(const char* name, const std::string& params, Stat kind, double stat, double p, double z, long df = 0,
-              double mean = 0);
-    void report(const char* name, const std::string& params, Chi2 c);
-    void report_normal(const char* name, const std::string& params, double z);
-    void report_poisson(const char* name, const std::string& params, long long obs, double mean);
-    void report_ad(const char* name, const std::string& params, double a2, double p);
+    void emit(std::string_view statistic, Stat kind, double stat, double p, double z, long df = 0, double mean = 0);
+    void report(Chi2 c, std::string_view statistic = {});
+    void report_normal(double z, std::string_view statistic = {});
+    void report_poisson(long long obs, double mean);
+    void report_ad(double a2, double p, std::string_view statistic = {});
     std::pair<double, double> ad_sorted(long long n, const Launch& f);
 
     const Kernels& kn;
@@ -173,38 +178,40 @@ private:
     const Params& g;
     const Options& o;
     Counters ctr;
+    std::string_view test_;  // the instance run (begin)
+    std::string params_;
     std::chrono::steady_clock::time_point t0_ = std::chrono::steady_clock::now();
 };
 
 // the statistic and its p-value, reported (and added to the summary)
-void Session::emit(const char* name, const std::string& params, Stat kind, double stat, double p, double z, long df,
-                   double mean) {
+void Session::emit(std::string_view statistic, Stat kind, double stat, double p, double z, long df, double mean) {
     sum.add(p, z);
-    if (o.report) o.report(Result{name, params, kind, stat, mean, df, p, z, seconds()});
+    if (o.report)
+        o.report(Result{std::string(test_), params_, std::string(statistic), kind, stat, mean, df, p, z, seconds()});
 }
 
 // a chi-square of c.df degrees of freedom
-void Session::report(const char* name, const std::string& params, Chi2 c) {
+void Session::report(Chi2 c, std::string_view statistic) {
     const double p = fbar_ChiSquare2(c.df, 12, c.x);
-    emit(name, params, Stat::kChiSquare, c.x, p, (c.x - c.df) / std::sqrt(2.0 * c.df), c.df);
+    emit(statistic, Stat::kChiSquare, c.x, p, (c.x - c.df) / std::sqrt(2.0 * c.df), c.df);
 }
 
 // a standard normal z
-void Session::report_normal(const char* name, const std::string& params, double z) {
+void Session::report_normal(double z, std::string_view statistic) {
     const double p = fbar_Normal1(z);
-    emit(name, params, Stat::kNormal, z, p, std::fabs(z));
+    emit(statistic, Stat::kNormal, z, p, std::fabs(z));
 }
 
 // the tests on points: the total number of collisions over N replications, against a Poisson distribution of the mean
 // N * mu; the p-value is P[X >= observed]
-void Session::report_poisson(const char* name, const std::string& params, long long obs, double mean) {
+void Session::report_poisson(long long obs, double mean) {
     const double p = fbar_Poisson1(mean, obs);
-    emit(name, params, Stat::kPoisson, static_cast<double>(obs), p, (obs - mean) / std::sqrt(mean), 0, mean);
+    emit({}, Stat::kPoisson, static_cast<double>(obs), p, (obs - mean) / std::sqrt(mean), 0, mean);
 }
 
 // an Anderson-Darling statistic a2 of the p-value p
-void Session::report_ad(const char* name, const std::string& params, double a2, double p) {
-    emit(name, params, Stat::kAndersonDarling, a2, p,
+void Session::report_ad(double a2, double p, std::string_view statistic) {
+    emit(statistic, Stat::kAndersonDarling, a2, p,
          p > 0 ? std::max(0.0, -finv_Normal1(std::max(p, 1e-300))) : HUGE_VAL);
 }
 
@@ -236,16 +243,13 @@ std::pair<double, double> Session::ad_sorted(long long n, const Launch& f) {
 }
 
 void Session::run(const PokerParams& s) {
-    std::string params;  // the parameters of the current statistic
     const long long n = s.n;
     start_timer();
     const auto h = histogram(kn, Poker{s.r, s.d, s.k}, g, ctr, n, s.k + 1, s.k, 0);
-    params = std::format("n={} r={} d={} k={}", n, s.r, s.d, s.k);
-    report("poker", params, chi2(h, poker_prob(s.d, s.k), n));
+    report(chi2(h, poker_prob(s.d, s.k), n));
 }
 
 void Session::run(const CouponParams& s) {
-    std::string params;  // the parameters of the current statistic
     const int r = s.r, d = s.d;
     const long long n = s.n;
     const int tmax = lump_point(
@@ -263,12 +267,10 @@ void Session::run(const CouponParams& s) {
     }
     start_timer();
     const auto h = histogram(kn, Coupon{r, d, tmax}, g, ctr, n, tmax + 1, mean, var);
-    params = std::format("n={} r={} d={}", n, r, d);
-    report("coupon", params, chi2(h, coupon_prob(d, tmax), n));
+    report(chi2(h, coupon_prob(d, tmax), n));
 }
 
 void Session::run(const GapParams& s) {
-    std::string params;  // the parameters of the current statistic
     const long long n = s.n;
     const double w = std::ldexp(1.0, -s.lg_beta);
     const int tmax = lump_point([&](int t) { return std::pow(1 - w, t); }, n, 1, 1 << 20);
@@ -276,12 +278,10 @@ void Session::run(const GapParams& s) {
     // the values per gap (including the one in the interval): geometric of the probability w
     const auto h = histogram(kn, Gap{s.r, tmax, 0, UINT64_C(1) << (32 - s.lg_beta)}, g, ctr, n, tmax + 1, 1 / w,
                              (1 - w) / (w * w));
-    params = std::format("n={} r={} beta=2^-{}", n, s.r, s.lg_beta);
-    report("gap", params, chi2(h, gap_prob(w, tmax), n));
+    report(chi2(h, gap_prob(w, tmax), n));
 }
 
 void Session::run(const MaxOftParams& s) {
-    std::string params;  // the parameters of the current statistic
     const int d = s.d;
     const long long n = s.n;
     start_timer();
@@ -301,69 +301,61 @@ void Session::run(const MaxOftParams& s) {
         });
         ps.push_back(one.second);
     }
-    params = std::format("N={} n={} d={} t={}", s.N, n, d, s.t);
-    report("maxoft", params, all);
+    report(all);
     // the AD test of the maxima against x^t (Bas of TestU01): that of the N p-values, or for N = 1 of the
     // replication
     const auto ad = s.N == 1 ? one : anderson_darling(ps);
-    report_ad("maxoft", params + " AD", ad.first, ad.second);
+    report_ad(ad.first, ad.second, "AD");
 }
 
 void Session::run(const CollisionOverParams& s) {
-    std::string params;  // the parameters of the current statistic
     const int N = s.N;
     const long long n = s.n;
-    const double k = std::ldexp(1.0, s.b * s.t);
+    const double k = std::ldexp(1.0, s.lg_d * s.t);
     const double mu = n + k * std::expm1(n * std::log1p(-1 / k));  // expected collisions of n points in k cells
     start_timer();
     long long c = 0;
     for (int rep = 0; rep < N; ++rep) {
-        c += collision_over(kn, mem, tuples(s.r, s.b, s.t, 1), g, ctr, n);
+        c += collision_over(kn, mem, tuples(s.r, s.lg_d, s.t, 1), g, ctr, n);
         if ((c - (rep + 1) * mu) / std::sqrt((rep + 1) * mu) > o.limit) {  // already far above its mean
             sum.add(0, (c - (rep + 1) * mu) / std::sqrt((rep + 1) * mu));
             return;
         }
     }
-    params = std::format("N={} n={} r={} d=2^{} t={}", N, n, s.r, s.b, s.t);
-    report_poisson("collover", params, c, N * mu);
+    report_poisson(c, N * mu);
 }
 
 void Session::run(const CollisionParams& s) {
-    std::string params;  // the parameters of the current statistic
     // sknuth_Collision: the collisions of n non-overlapping points of t values in d^t cells (d = 2^b), against
     // the Poisson distribution of TestU01 for n > 1e5 and n <= 0.1 k (smultin_CreateCollisions), of the mean
     // n - k + k (1 - 1/k)^n, summed over N
     const long long n = s.n;
-    const double k = std::ldexp(1.0, s.b * s.t);
+    const double k = std::ldexp(1.0, s.lg_d * s.t);
     if (n <= 100000 || n > 0.1 * k) throw TestFailure("kcollision: n out of the range of the Poisson approximation");
     const double mu = n + k * std::expm1(n * std::log1p(-1 / k));
     start_timer();
     long long c = 0;
-    for (int rep = 0; rep < s.N; ++rep) c += collision_over(kn, mem, tuples(s.r, s.b, s.t, 0), g, ctr, n);
-    params = std::format("N={} n={} r={} d=2^{} t={}", s.N, n, s.r, s.b, s.t);
-    report_poisson("kcoll", params, c, s.N * mu);
+    for (int rep = 0; rep < s.N; ++rep) c += collision_over(kn, mem, tuples(s.r, s.lg_d, s.t, 0), g, ctr, n);
+    report_poisson(c, s.N * mu);
 }
 
 void Session::run(const BirthdaySpacingsParams& s) {
-    std::string params;  // the parameters of the current statistic
     const long long n = s.n;
-    const double k = std::ldexp(1.0, s.b * s.t);
+    const double k = std::ldexp(1.0, s.lg_d * s.t);
     const double lambda = static_cast<double>(n) * n * n / (4 * k);  // expected collisions of the spacings
     start_timer();
     long long c = 0;
     for (int rep = 0; rep < s.N; ++rep) {
-        c += birthday_spacings(kn, mem, tuples(s.r, s.b, s.t, 0), g, ctr, n);
+        c += birthday_spacings(kn, mem, tuples(s.r, s.lg_d, s.t, 0), g, ctr, n);
         if ((c - (rep + 1) * lambda) / std::sqrt((rep + 1) * lambda) > o.limit) {
             sum.add(0, (c - (rep + 1) * lambda) / std::sqrt((rep + 1) * lambda));
             return;
         }
     }
-    params = std::format("N={} n={} r={} d=2^{} t={}", s.N, n, s.r, s.b, s.t);
-    report_poisson("birthday", params, c, s.N * lambda);
+    report_poisson(c, s.N * lambda);
 }
 
 void Session::run(const ClosePairsParams& s) {
-    std::string params;  // the parameters of the current statistic
     const int m = 30;
     const long long n = s.n;
     start_timer();
@@ -371,13 +363,11 @@ void Session::run(const ClosePairsParams& s) {
     for (int rep = 0; rep < s.N; ++rep) reps.push_back(close_pairs(kn, mem, g, ctr, n, s.t, m));
     for (const CpStats& c : close_pairs_stats(reps, n, s.t, m)) {
         if (!s.np2s && c.name == "mNP2S") continue;
-        params = std::format("N={} n={} t={} m={} {}", s.N, n, s.t, m, c.name);
-        emit("cpairs", params, Stat::kClosePairs, c.stat, c.p, 0);
+        emit(c.name, Stat::kClosePairs, c.stat, c.p, 0);
     }
 }
 
 void Session::run(const ClosePairsBitMatchParams& sv) {
-    std::string params;  // the parameters of the current statistic
     // ClosePairsBitMatch (snpair_ClosePairsBitMatch): N times n points of k coordinates (consecutive values u =
     // (x << r) / 2^32, not on the torus); the distance of a pair is the least over the coordinates of the number of
     // their equal leading bits (2 * 64 for equal coordinates, as TestU01 with 64-bit longs), and MaxY the largest
@@ -421,24 +411,20 @@ void Session::run(const ClosePairsBitMatchParams& sv) {
         pr = z1 * pairs;
         pl = 1 - pr;
     }
-    params = std::format("N={} n={} r={} k={} maxy={}", sv.N, n, sv.r, k, maxy);
-    emit("cpbitm", params, Stat::kDiscrete, static_cast<double>(maxy), gofw_pDisc(pl, pr), 0);
+    emit({}, Stat::kDiscrete, static_cast<double>(maxy), gofw_pDisc(pl, pr), 0);
 }
 
 void Session::run(const PermutationParams& s) {
-    std::string params;  // the parameters of the current statistic
     const long long n = s.n;
     int cells = 1;
     for (int i = 2; i <= s.t; ++i) cells *= i;
     start_timer();
     const auto h = histogram(kn, Permut{s.r, s.t}, g, ctr, n, cells, s.t, 0);
-    params = std::format("n={} r={} t={}", n, s.r, s.t);
     // the chi-square of TestU01 (Delta = 1), whose correction of the mean is negligible here
-    report("permut", params, chi2(h, std::vector<double>(cells, 1.0 / cells), n));
+    report(chi2(h, std::vector<double>(cells, 1.0 / cells), n));
 }
 
 void Session::run(const RunParams& s) {
-    std::string params;  // the parameters of the current statistic
     // the modified chi-square of Knuth (TestU01 sknuth_Run) over N sequences of n values, against
     // the chi-square of 6N degrees of freedom (as BigCrush takes the p-value of the sum)
     static const double A[6][6] = {{4529.35365, 9044.90208, 13567.9452, 18091.2672, 22614.7139, 27892.1588},
@@ -466,16 +452,14 @@ void Session::run(const RunParams& s) {
             for (int j = 0; j < 6; ++j) k += A[i][j] * (c[i] - n * B[i]) * (c[j] - n * B[j]);
         khi.push_back(k / (n - 6.0));
     }
-    params = std::format("N={} n={} r={} {}", s.N, n, s.r, s.up ? "up" : "down");
-    report("run", params, Chi2{sum_stat(khi), 6L * s.N});
+    report(Chi2{sum_stat(khi), 6L * s.N});
     CK(gpuFree(d_cnt));
 }
 
 void Session::run(const SerialOverParams& s) {
-    std::string params;  // the parameters of the current statistic
     // SerialOver (N = 1, d = 256, t = 3): the chi-square X of the overlapping 3-tuples minus that of the
     // 2-tuples (circular, as TestU01), against the chi-square of k - k1 degrees of freedom (Good)
-    const int r = s.r, b = s.b, t = s.t;
+    const int r = s.r, b = s.lg_d, t = s.t;
     const long long n = s.n;
     const uint64_t k = UINT64_C(1) << (b * t), k1 = UINT64_C(1) << (b * (t - 1));
     start_timer();
@@ -511,18 +495,16 @@ void Session::run(const SerialOverParams& s) {
         }
         return x;
     };
-    params = std::format("n={} r={} d={} t={}", n, r, 1 << b, t);
     // standardized by the corrected mean and standard deviation of Read and Cressie, as TestU01
     // (smultin_PowDivMomCorChi for Delta = 1, of k - k1 cells): x = (X - X1 - mu) / sigma
     const double kk = static_cast<double>(k - k1), nn = static_cast<double>(n);
     const double sigma = std::sqrt(1.0 + (2.0 - 2.0 * kk - kk * kk + kk * kk) / (2.0 * nn * (kk - 1.0)));
     const double mu = (kk - 1.0) * (1.0 - sigma);
     const double x = (pearson(c, true) - pearson(c1, false) - mu) / sigma;
-    report("serial", params, Chi2{x, static_cast<long>(k - k1)});
+    report(Chi2{x, static_cast<long>(k - k1)});
 }
 
 void Session::run(const CollisionPermutParams& s) {
-    std::string params;  // the parameters of the current statistic
     // CollisionPermut (N = 20, n = 2e7, t = 14): collisions of the orders of 14 values among 14! cells
     const int N = s.N, r = s.r, t = s.t;
     const long long n = s.n;
@@ -541,12 +523,10 @@ void Session::run(const CollisionPermutParams& s) {
             return;
         }
     }
-    params = std::format("N={} n={} r={} t={}", N, n, r, t);
-    report_poisson("collperm", params, c, N * mu);
+    report_poisson(c, N * mu);
 }
 
 void Session::run(const WeightDistribParams& s) {
-    std::string params;  // the parameters of the current statistic
     // WeightDistrib (N = 1, n = 2e7, k = 256, alpha = 0): the binomial number of values below beta
     const int k = s.k;
     const long long n = s.n;
@@ -557,12 +537,10 @@ void Session::run(const WeightDistribParams& s) {
                            (k - i) * std::log1p(-p));
     start_timer();
     const auto h = histogram(kn, detail::Weight{s.r, k, UINT64_C(1) << (32 - s.lg_beta)}, g, ctr, n, k + 1, k, 0);
-    params = std::format("n={} r={} k={} beta=2^-{}", n, s.r, k, s.lg_beta);
-    report("weight", params, chi2(h, prob, n));
+    report(chi2(h, prob, n));
 }
 
 void Session::run(const Savir2Params& sv) {
-    std::string params;  // the parameters of the current statistic
     // Savir2 (N = 10, n = 1e7, r = 10, m = 2^20, t = 30): the sum of the chi-squares of the N replications
     const int N = sv.N, r = sv.r, t = sv.t;
     const long long m = 1LL << sv.lg_m, n = sv.n;
@@ -586,12 +564,10 @@ void Session::run(const Savir2Params& sv) {
         all.x += c.x;
         all.df += c.df;
     }
-    params = std::format("N={} n={} r={} m=2^{} t={}", N, n, r, sv.lg_m, t);
-    report("savir2", params, all);
+    report(all);
 }
 
 void Session::run(const GcdParams& sv) {
-    std::string params;  // the parameters of the current statistic
     // GCD: the gcd of pairs of s-bit values against 6 / (pi^2 j^2), lumped at jmax, summed over N
     const int N = sv.N, r = sv.r, s = sv.s;
     const long long n = sv.n;
@@ -612,12 +588,10 @@ void Session::run(const GcdParams& sv) {
         all.x += c.x;
         all.df += c.df;
     }
-    params = std::format("N={} n={} r={} s={}", N, n, r, s);
-    report("gcd", params, all);
+    report(all);
 }
 
 void Session::run(const HammingWeight2Params& sv) {
-    std::string params;  // the parameters of the current statistic
     // HammingWeight2 (N = 10, n = 1e9 bits, s = 3, L = 1e6): sum over the K = n / L blocks of the N
     // replications of (weight - L/2)^2 * 4 / L, a chi-square of N K degrees of freedom; the weights are
     // counted within L/2 +- h (12 standard deviations), the farther ones at the ends
@@ -628,12 +602,10 @@ void Session::run(const HammingWeight2Params& sv) {
     const auto hist = histogram(kn, hamming(r, s, L, 2, h), g, ctr, N * K, 2 * h + 1, vals_per_block(s, L), 0);
     double x = 0;
     for (int c = 0; c <= 2 * h; ++c) x += hist[c] * static_cast<double>(c - h) * (c - h);
-    params = std::format("N={} n={} r={} s={} L={}", N, K * L, r, s, L);
-    report("hamweight", params, Chi2{x * 4.0 / L, N * K});
+    report(Chi2{x * 4.0 / L, N * K});
 }
 
 void Session::run(const HammingCorrParams& c) {
-    std::string params;  // the parameters of the current statistic
     // HammingCorr (N = 1, r = 10, s = 10): the correlation of the weights of consecutive blocks,
     // sum (2 X_i - L)(2 X_{i+1} - L) / (L sqrt(pairs)), a standard normal
     const int r = c.r, s = c.s, L = c.L;
@@ -649,12 +621,10 @@ void Session::run(const HammingCorrParams& c) {
             acc += m * (2.0 * i - L) * (2.0 * j - L);
             pairs += m;
         }
-    params = std::format("n={} r={} s={} L={}", n, r, s, L);
-    report_normal("hamcorr", params, acc / (L * std::sqrt(pairs)));
+    report_normal(acc / (L * std::sqrt(pairs)));
 }
 
 void Session::run(const HammingIndepParams& c) {
-    std::string params;  // the parameters of the current statistic
     // HammingIndep (d = 0): the chi-square of the (L + 1)^2 pairs of the weights of non-overlapping
     // pairs of blocks against the binomial products, the cells of an expected count of at least 10 as
     // classes and the others merged into one (into the last class if below 10), summed over N
@@ -689,12 +659,10 @@ void Session::run(const HammingIndepParams& c) {
         for (size_t i = 0; i < eo.size(); ++i) all.x += (oo[i] - eo[i]) * (oo[i] - eo[i]) / eo[i];
         all.df += static_cast<long>(eo.size()) - 1;
     }
-    params = std::format("N={} n={} r={} s={} L={}", c.N, n, c.r, c.s, L);
-    report("hamindep", params, all);
+    report(all);
 }
 
 void Session::run(const BitRunParams& sv) {
-    std::string params;  // the parameters of the current statistic
     // the runs of bits (sstring_Run, N = 1, n = 2e9 runs, s = 3): the lengths of the runs of 0s and of 1s
     // (lumped at k) against 2^-j, a chi-square of 2(k - 1) degrees of freedom as TestU01 computes it, for
     // the bits of 4n / s values (TestU01 takes the bits until n runs of 1s); and the number of runs of 1s
@@ -723,15 +691,12 @@ void Session::run(const BitRunParams& sv) {
         }
     }
     const double bits = static_cast<double>(nv) * s;
-    params = std::format("n={} r={} s={} runs", nr, r, s);
-    report("bitrun", params, Chi2{x, 2L * (k - 1)});
-    params = std::format("n={} r={} s={} count", nr, r, s);
-    report_normal("bitrun", params, (bits / 4 - runs1) / std::sqrt(bits / 16));
+    report(Chi2{x, 2L * (k - 1)}, "runs");
+    report_normal((bits / 4 - runs1) / std::sqrt(bits / 16), "count");
     CK(gpuFree(d_cnt));
 }
 
 void Session::run(const LongestHeadRunParams& sv) {
-    std::string params;  // the parameters of the current statistic
     // LongestHeadRun (N = 1, n = 1000 blocks, s = 3, L = 1e7 + 20 bits): the longest run of 1s in every
     // block against the asymptotic distribution of TestU01 (a chi-square), and the longest of all
     // against that of n L bits (a discrete p-value)
@@ -767,8 +732,7 @@ void Session::run(const LongestHeadRunParams& sv) {
         ++h[std::min<long long>(x, jhigh)];
         top = std::max(top, x);
     }
-    params = std::format("n={} r={} s={} L={}", nb, r, s, L);
-    report("longhead", params, chi2(h, prob, nb));
+    report(chi2(h, prob, nb));
     const double lnall = std::log(static_cast<double>(nb) * L);
     double cl = 0, cprev = 0;
     for (long j = 0; j <= top; ++j) {
@@ -776,12 +740,10 @@ void Session::run(const LongestHeadRunParams& sv) {
         cl += plhr(j, lnall);
     }
     const double p = gofw_pDisc(cl, 1 - cprev);
-    params = std::format("n={} r={} s={} longest={}", nb, r, s, top);
-    emit("longhead", params, Stat::kDiscrete, static_cast<double>(top), p, 0);
+    emit("longest", Stat::kDiscrete, static_cast<double>(top), p, 0);
 }
 
 void Session::run(const AutoCorParams& c) {
-    std::string params;  // the parameters of the current statistic
     // AutoCor: the differing bits A at the distance d over K = (n - d) / s values of s bits, 2 (A - K s / 2) /
     // sqrt(K s) a standard normal, summed over N (divided by sqrt(N))
     unsigned long long* d_cnt;
@@ -803,13 +765,11 @@ void Session::run(const AutoCorParams& c) {
         const double m = static_cast<double>(K) * s;
         zs.push_back(2.0 * (A - m / 2) / std::sqrt(m));
     }
-    params = std::format("N={} n={} r={} s={} d={}", N, nbits, c.r, s, c.d);
-    report_normal("autocor", params, sum_stat(zs) / std::sqrt(static_cast<double>(N)));
+    report_normal(sum_stat(zs) / std::sqrt(static_cast<double>(N)));
     CK(gpuFree(d_cnt));
 }
 
 void Session::run(const SampleCorrParams& sv) {
-    std::string params;  // the parameters of the current statistic
     // SampleCorr (N = 1, n = 2e9): the sum of u_{i-k} u_i - 1/4 over n - k terms, of the variance 13/144 per
     // term (7/144, and 1/48 with each of the two terms sharing a value; TestU01 takes 1/12, so that its
     // statistic has the variance 13/12)
@@ -823,13 +783,11 @@ void Session::run(const SampleCorrParams& sv) {
     launch(kn.samplecorr, kBlocks, kThreads, 0, g, start, n, 0, k, d_sum);
     double sm;
     CK(gpuMemcpy(&sm, d_sum, sizeof sm, gpuMemcpyDeviceToHost));
-    params = std::format("n={} r=0 k={}", n, k);
-    report_normal("samplecorr", params, sm * 12.0 / std::sqrt(13.0 * (n - k)));
+    report_normal(sm * 12.0 / std::sqrt(13.0 * (n - k)));
     CK(gpuFree(d_sum));
 }
 
 void Session::run(const SampleProdParams& sv) {
-    std::string params;  // the parameters of the current statistic
     // SampleProd (r = 0): for each of N replications, the AD test of the n products of t values against FDistProd;
     // then the AD test of the N p-values, or for N = 1 that of the replication (as TestU01 reports it)
     const int c[2] = {sv.N, sv.t};
@@ -847,12 +805,10 @@ void Session::run(const SampleProdParams& sv) {
         ps.push_back(one.second);
     }
     const auto ad = c[0] == 1 ? one : anderson_darling(ps);
-    params = std::format("N={} n={} r=0 t={}", c[0], n, c[1]);
-    report_ad("sprod", params, ad.first, ad.second);
+    report_ad(ad.first, ad.second);
 }
 
 void Session::run(const SampleMeanParams& sv) {
-    std::string params;  // the parameters of the current statistic
     // SampleMean (N = 2e7 sums of n = 30 values, r = 0 and 10): the AD test of the N sums against the
     // Irwin-Hall distribution (by a table of it and its density, see kuniform)
     const int m = sv.n, ntab = 1 << 16, r = sv.r;
@@ -888,12 +844,10 @@ void Session::run(const SampleMeanParams& sv) {
                hstep, sk);
     });
     CK(gpuFree(d_tab));
-    params = std::format("N={} n={} r={}", n, m, r);
-    report_ad("smean", params, ad.first, ad.second);
+    report_ad(ad.first, ad.second);
 }
 
 void Session::run(const RandomWalk1Params& c) {
-    std::string params;  // the parameters of the current statistic
     // RandomWalk1 (N = 1, L0 = L1 = L): the chi-squares of the statistics H, M, J, R and C of n walks
     // against the expected numbers of TestU01 (CalcNbExp of swalk.c)
     const long long n = c.n;
@@ -933,13 +887,11 @@ void Session::run(const RandomWalk1Params& c) {
         std::vector<unsigned long long> obs(h.begin() + k * (L + 1), h.begin() + (k + 1) * (L + 1));
         std::vector<double> prob(L + 1);
         for (long i = 0; i <= L; ++i) prob[i] = ex[k][i] / nl;
-        params = std::format("n={} r={} s={} L={} {}", n, c.r, c.s, c.L, names[k]);
-        report("walk", params, chi2(obs, prob, n));
+        report(chi2(obs, prob, n), names.substr(k, 1));
     }
 }
 
 void Session::run(const PeriodsInStringsParams& sv) {
-    std::string params;  // the parameters of the current statistic
     // PeriodsInStrings (N = 10, n = 5e8, s = 10): the correlations (the periods) of strings of s bits
     // against their populations among the 2^s strings, summed over N
     const int N = sv.N, sb = sv.s, r = sv.r;
@@ -984,8 +936,7 @@ void Session::run(const PeriodsInStringsParams& sv) {
         }
         CK(gpuFree(d_keys));
         CK(gpuFree(d_cls));
-        params = std::format("N={} n={} r={} s={}", N, n, r, sb);
-        report("periods", params, all);
+        report(all);
         return;
     }
     std::map<unsigned, int> cls;  // the correlation of every string -> its class
@@ -1013,12 +964,10 @@ void Session::run(const PeriodsInStringsParams& sv) {
         all.x += c.x;
         all.df += c.df;
     }
-    params = std::format("N={} n={} r={} s={}", N, n, r, sb);
-    report("periods", params, all);
+    report(all);
 }
 
 void Session::run(const SumCollectorParams& sv) {
-    std::string params;  // the parameters of the current statistic
     // SumCollector (N = 1, n = 5e8, r = 0, g = 10): the number of values until their sum exceeds g, against
     // P(N = j + 1) = F_j(g) - F_{j+1}(g) of the Irwin-Hall distributions F (in long double), lumped at 50
     const int jmax = 50, g10 = sv.g;
@@ -1039,17 +988,15 @@ void Session::run(const SumCollectorParams& sv) {
     start_timer();
     const auto h =
         histogram(kn, detail::SumColl{sv.r, jmax, static_cast<double>(g10)}, g, ctr, n, jmax + 1, 21, 0.4 * 21);
-    params = std::format("n={} r={} g={}", n, sv.r, g10);
-    report("sumcoll", params, chi2(h, prob, n));
+    report(chi2(h, prob, n));
 }
 
 void Session::run(const Fourier3Params& sv) {
-    std::string params;  // the parameters of the current statistic
     // Fourier3 (N = 1e5, k = 14, s = 3, r = 0 and 27): for each of N sequences of n = 2^14 bits (1 and -1)
     // from n / s + 1 values, the squares |F_i|^2 of its Fourier coefficients for i = 1..n/4, summed over
     // the N sequences; the sums divided by n have the mean N and the variance N (1 - 2 / n) (Erdmann), and
     // the AD test of the n / 4 standardized sums against the standard normal distribution
-    const int k = sv.k, sb = sv.s, n = 1 << k, kall = n / sb + 1, r = sv.r;
+    const int k = sv.lg_n, sb = sv.s, n = 1 << k, kall = n / sb + 1, r = sv.r;
     const long long N = sv.N;
     // the batch of the FFTs within a quarter of the budget (about 24 n bytes per sequence: its bits,
     // coefficients and the work buffer of rocFFT or cuFFT), a power of 2 in [64, 4096]
@@ -1074,12 +1021,10 @@ void Session::run(const Fourier3Params& sv) {
     CK(gpuMemcpy(b.data(), ft.b, sizeof(double) * b.size(), gpuMemcpyDeviceToHost));
     for (int i = 1; i <= n / 4; ++i) u[i - 1] = fdist_Normal2((b[i] / n - N) / std::sqrt(N * (1.0 - 2.0 / n)));
     const auto ad = anderson_darling(u);
-    params = std::format("N={} n=2^{} r={} s={}", N, k, r, sb);
-    report_ad("fourier", params, ad.first, ad.second);
+    report_ad(ad.first, ad.second);
 }
 
 void Session::run(const LinearCompParams& sv) {
-    std::string params;  // the parameters of the current statistic
     // LinearComp (N = 1, n = 400020 bits, s = 1, r = 0 and 29): the linear complexity profile of n bits
     // (the s bits (x << r) >> (32 - s) of n / s values, the most significant first) by the Berlekamp-
     // Massey algorithm on the host: the number of its jumps against the normal distribution of the mean mu
@@ -1117,14 +1062,11 @@ void Session::run(const LinearCompParams& sv) {
         const double e = numj / std::ldexp(1.0, k < M0 ? k : M0 - 1);
         sizes += (cnt[k] - e) * (cnt[k] - e) / e;
     }
-    params = std::format("N=1 n={} r={} s={} jumps", n, r, sb);
-    report_normal("lincomp", params, (numj - mu) / sigma);
-    params = std::format("N=1 n={} r={} s={} sizes", n, r, sb);
-    report("lincomp", params, Chi2{sizes, M0 - 1});
+    report_normal((numj - mu) / sigma, "jumps");
+    report(Chi2{sizes, M0 - 1}, "sizes");
 }
 
 void Session::run(const MatrixRankParams& c) {
-    std::string params;  // the parameters of the current statistic
     // MatrixRank (as BigCrush: N = 10, n = 1e6 matrices of 30 x 30 with s = 5, r = 0 and 25; N = 1, n = 5000 of
     // 1000 x 1000 with s = 4, r = 0 and 26; N = 1, n = 80 of 5000 x 5000, r = 15 with s = 15 and r = 0 with
     // s = 30): the ranks over GF(2) against their probabilities (TestU01, in log2), the chi-square summed
@@ -1182,13 +1124,11 @@ void Session::run(const MatrixRankParams& c) {
         xs.push_back(x.x);
         all.df += x.df;
     }
-    params = std::format("N={} n={} r={} s={} L={} k={}", c.N, n, c.r, c.s, c.L, c.k);
     all.x = sum_stat(xs);
-    if (all.df >= 1) report("matrank", params, all);  // (else too few matrices for two classes)
+    if (all.df >= 1) report(all);  // (else too few matrices for two classes)
 }
 
 void Session::run(const AppearanceSpacingsParams& sv) {
-    std::string params;  // the parameters of the current statistic
     // AppearanceSpacings (N = 1, Q = 1e7, K = 1e9, s = 3, L = 15, r = 0 and 27): the blocks of L bits, and for each
     // of the K blocks after the Q of the initialization, log of the distance to the most recent occurrence of the
     // same block (from 0 for a block not seen yet); the sum against the mean and the variance of Maurer, with the
@@ -1220,12 +1160,10 @@ void Session::run(const AppearanceSpacingsParams& sv) {
         kn, mem, n, 64,
         [&](const Sink& sk) { launch(kn.appear, kBlocks, kThreads, 0, g, base, n, r, sb, L, ibits, sk); },
         [&](unsigned long long* a, long long c) { somme += appear_terms_sum(a, c, ibits, Q); });
-    params = std::format("N=1 Q={} K={} r={} s={} L={}", Q, K, r, sb, L);
-    report_normal("appear", params, (somme * (1.0 / (M_LN2 * K)) - E[L]) / sigma);
+    report_normal((somme * (1.0 / (M_LN2 * K)) - E[L]) / sigma);
 }
 
 void Session::run(const LempelZivParams& sv) {
-    std::string params;  // the parameters of the current statistic
     // LempelZiv (N = 10, n = 2^27 bits, r = 0 with s = 30, and r = 15 with s = 15): the number of the words of
     // the LZ78 parsing of every sequence (on the host; the values made on GPU), against the empirical mean
     // and standard deviation of TestU01, summed over the N sequences. The tables of TestU01 end at 2^28 bits,
@@ -1237,7 +1175,7 @@ void Session::run(const LempelZivParams& sv) {
     static const double LZSigma[29] = {0,    0,    0,    0.49, 0.51, 0.62, 0.75,   0.78,   0.86,  0.94,
                                        1.03, 1.19, 1.43, 1.68, 2.09, 2.46, 3.36,   4.2,    5.4,   6.8,
                                        9.1,  10.9, 14.7, 19.1, 25.2, 33.5, 44.546, 58.194, 75.513};
-    const int t = sv.k, r = sv.r, sb = sv.s;
+    const int t = sv.lg_n, r = sv.r, sb = sv.s;
     const long long nbits = 1LL << t, N = sv.N;
     const long long nv = (nbits + sb - 1) / sb;
     start_timer();
@@ -1252,32 +1190,38 @@ void Session::run(const LempelZivParams& sv) {
         zs.push_back((lz78(x, nbits, r, sb) - LZMu[t]) / LZSigma[t]);
     }
     CK(gpuFree(d_out));
-    params = std::format("N={} n=2^{} r={} s={}", N, t, r, sb);
-    report_normal("lempelziv", params, sum_stat(zs) / std::sqrt(static_cast<double>(N)));
+    report_normal(sum_stat(zs) / std::sqrt(static_cast<double>(N)));
 }
 
 }  // namespace
 
 std::string format(const Result& r) {
-    const char* mk = r.p < 0.001 || r.p > 0.999 ? "  *****" : "";
-    const std::string &t = r.test, &q = r.params;
+    // the instance (its line of to_string) and the statistic, if the test has several
+    std::string head = std::format("{} {}", r.test, r.params);
+    if (!r.statistic.empty()) head += " " + r.statistic;
+    std::string v;
     switch (r.kind) {
         case Stat::kChiSquare:
-            return std::format("{:<7} {:<34} chi2={:<12.6g} df={:<8} p={:<9.3g}{}  ({:.1f}s)", t, q, r.stat, r.df, r.p,
-                               mk, r.seconds);
+            v = std::format("chi2={:<12.6g} df={:<8}", r.stat, r.df);
+            break;
         case Stat::kPoisson:
-            return std::format("{:<7} {:<34} coll={:<11} mean={:<9.6g} p={:<9.3g}{}  ({:.1f}s)", t, q,
-                               static_cast<long long>(r.stat), r.mean, r.p, mk, r.seconds);
+            v = std::format("coll={:<11} mean={:<9.6g}", static_cast<long long>(r.stat), r.mean);
+            break;
         case Stat::kNormal:
-            return std::format("{:<7} {:<34} z={:<14.6g} p={:<9.3g}{}  ({:.1f}s)", t, q, r.stat, r.p, mk, r.seconds);
+            v = std::format("z={:<14.6g}", r.stat);
+            break;
         case Stat::kAndersonDarling:
-            return std::format("{:<7} {:<34} AD={:<13.6g} p={:<9.3g}{}  ({:.1f}s)", t, q, r.stat, r.p, mk, r.seconds);
+            v = std::format("AD={:<13.6g}", r.stat);
+            break;
         case Stat::kClosePairs:
-            return std::format("{:<7} {:<34} stat={:<12.6g} p={:<9.3g}{}  ({:.1f}s)", t, q, r.stat, r.p, mk, r.seconds);
+            v = std::format("stat={:<12.6g}", r.stat);
+            break;
         case Stat::kDiscrete:
-            return std::format("{:<7} {:<34} p={:<9.3g}{}", t, q, r.p, mk);
+            v = std::format("value={:<10}", static_cast<long long>(r.stat));
+            break;
     }
-    return {};
+    const char* mk = r.p < 0.001 || r.p > 0.999 ? "  *****" : "";
+    return std::format("{:<52} {} p={:<9.3g}{}  ({:.1f}s)", head, v, r.p, mk, r.seconds);
 }
 
 // the device memory of the tests on points and of ClosePairs, allocated for the largest scale so far
@@ -1301,6 +1245,7 @@ Summary Battery::run(const Generator& gen, const Params& g, const std::vector<Te
     }
     Session s(gen.impl(), mem, g, o);
     for (const TestParams& t : tests) {
+        s.begin(t);
         std::visit([&](const auto& p) { s.run(p); }, t);
         if (s.stopped()) break;
     }
