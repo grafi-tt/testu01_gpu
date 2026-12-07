@@ -105,8 +105,8 @@ foreach(pair "src/device.hpp;device.inc" "include/testu01_gpu_params.hpp;params.
 endforeach()
 
 # the host code, compiled as HIP or CUDA (for the kernels of rocThrust or Thrust)
-set_source_files_properties(src/testu01_gpu.hip src/jit.hip PROPERTIES LANGUAGE ${gpu_lang})
-add_library(testu01_gpu src/testu01_gpu.hip src/jit.hip ${gen}/device.inc ${gen}/params.inc)
+set_source_files_properties(src/testu01_gpu.hip src/jit.hip src/memory.hip PROPERTIES LANGUAGE ${gpu_lang})
+add_library(testu01_gpu src/testu01_gpu.hip src/jit.hip src/memory.hip ${gen}/device.inc ${gen}/params.inc)
 add_library(testu01_gpu::testu01_gpu ALIAS testu01_gpu)
 # the host code is C++20 (std::format); the header needs only C++17 of its users
 target_compile_features(testu01_gpu PUBLIC cxx_std_17)
