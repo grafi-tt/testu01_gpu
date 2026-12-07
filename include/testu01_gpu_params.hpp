@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The parameters of a generator for testu01_gpu, shared by the host and the device code (the library
-// passes this file to hiprtc or NVRTC as a header, so it must stay self-contained).
+// The parameters of a generator for testu01_gpu, shared by the host and the device code.
+// The file is included by the host code, as well as the device code which is compiled by hiprtc or NVRTC.
 #ifndef TESTU01_GPU_PARAMS_HPP_
 #define TESTU01_GPU_PARAMS_HPP_
 
@@ -16,10 +16,10 @@ typedef unsigned int uint32_t;
 typedef unsigned long long uint64_t;
 #endif
 #ifndef UINT32_C
-#define UINT32_C(c) c##U
+#define UINT32_C(x) x##U
 #endif
 #ifndef UINT64_C
-#define UINT64_C(c) c##ULL
+#define UINT64_C(x) x##ULL
 #endif
 #else
 #include <cstdint>
@@ -27,15 +27,15 @@ typedef unsigned long long uint64_t;
 
 namespace testu01_gpu {
 
-// the outputs generated at once by a thread: testu01_gpu_generate writes those of kLanes consecutive
-// positions
+//! the outputs generated at once by a thread: testu01_gpu_generate writes those of kLanes consecutive positions
 constexpr int kLanes = 16;
 
-// the words of the parameters of a generator (e.g. its key, or the selection of its streams)
+//! the words of the parameters of a generator (e.g. its key, or the selection of its streams)
 constexpr int kParamWords = 32;
 
-// The parameters of a generator, passed to every kernel by value: the generator source interprets the
-// words as it likes. A sequence of outputs is defined by the generator source and its parameters.
+/**
+ * @brief The parameters of a generator, passed to every kernel by value.
+ */
 struct Params {
     uint32_t w[kParamWords];
 };
