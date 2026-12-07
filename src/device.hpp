@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The device code of testu01_gpu: the tests as state machines over the outputs, and the kernels. The
-// library compiles it at run time by hiprtc (or NVRTC for CUDA), followed by the source of the generator (see Generator in
-// testu01_gpu.hpp), which defines testu01_gpu_generate; so the generator is inlined into the kernels as
+// library compiles it at run time by hiprtc (or NVRTC for CUDA), followed by the source of the generator (see Generator
+// in testu01_gpu.hpp), which defines testu01_gpu_generate; so the generator is inlined into the kernels as
 // straight-line code. The library includes this file too, for the parameters of the kernels (the
 // structs); the device functions and the kernels are compiled only at run time (TESTU01_GPU_RTC).
 #ifndef TESTU01_GPU_DEVICE_HPP_
@@ -19,13 +19,14 @@
 #ifdef TESTU01_GPU_RTC
 // the generator, defined by its source after this file: the outputs at the kLanes consecutive positions
 // pos, pos + 1, ... of the sequence of the parameters p
-__device__ inline void testu01_gpu_generate(const testu01_gpu::Params &p, uint64_t pos, uint32_t (&out)[testu01_gpu::kLanes]);
+__device__ inline void testu01_gpu_generate(const testu01_gpu::Params& p, uint64_t pos,
+                                            uint32_t (&out)[testu01_gpu::kLanes]);
 #endif
 
 namespace testu01_gpu {
 namespace detail {
 
-constexpr int kThreads = 256;                  // threads per block
+constexpr int kThreads = 256;  // threads per block
 
 // floor(d * u) of u = (x << r) / 2^32
 __device__ inline uint32_t value(uint32_t x, int r, uint32_t d) {
@@ -42,7 +43,7 @@ struct Poker {
         int cnt = 0;
         uint64_t mask = 0;
     };
-    __device__ int step(State &s, uint32_t x) const {
+    __device__ int step(State& s, uint32_t x) const {
         s.mask |= UINT64_C(1) << value(x, r, d);
         if (++s.cnt < k) return -1;
         const int m = __popcll(s.mask);
@@ -59,7 +60,7 @@ struct Coupon {
         int len = 0;
         uint64_t mask = 0;
     };
-    __device__ int step(State &s, uint32_t x) const {
+    __device__ int step(State& s, uint32_t x) const {
         s.mask |= UINT64_C(1) << value(x, r, d);
         ++s.len;
         if (s.mask != (d == 64 ? ~UINT64_C(0) : (UINT64_C(1) << d) - 1)) return -1;
@@ -78,7 +79,7 @@ struct Gap {
     struct State {
         int j = 0;
     };
-    __device__ int step(State &s, uint32_t x) const {
+    __device__ int step(State& s, uint32_t x) const {
         const uint64_t u = static_cast<uint32_t>(x << r);
         if (u < a || u >= b) {
             ++s.j;
@@ -97,7 +98,7 @@ struct MaxOft {
         int cnt = 0;
         uint32_t mx = 0;
     };
-    __device__ int step(State &s, uint32_t x) const {
+    __device__ int step(State& s, uint32_t x) const {
         s.mx = max(s.mx, x);
         if (++s.cnt < t) return -1;
         const double u = s.mx * 0x1p-32;
@@ -118,7 +119,7 @@ struct Permut {
         int cnt = 0;
         uint32_t u[10];
     };
-    __device__ int step(State &s, uint32_t x) const {
+    __device__ int step(State& s, uint32_t x) const {
         s.u[s.cnt] = x << r;
         if (++s.cnt < t) return -1;
         int cell = 0;
@@ -142,7 +143,7 @@ struct Weight {
     struct State {
         int cnt = 0, w = 0;
     };
-    __device__ int step(State &s, uint32_t x) const {
+    __device__ int step(State& s, uint32_t x) const {
         s.w += static_cast<uint32_t>(x << r) < b;
         if (++s.cnt < k) return -1;
         const int w = s.w;
@@ -159,7 +160,7 @@ struct Savir2 {
         int cnt = 0;
         long long i = 0;
     };
-    __device__ int step(State &s, uint32_t x) const {
+    __device__ int step(State& s, uint32_t x) const {
         if (s.cnt == 0) s.i = m;
         s.i = 1 + static_cast<long long>(static_cast<uint32_t>(x << r) * 0x1p-32 * static_cast<double>(s.i));
         if (++s.cnt < t) return -1;
@@ -176,7 +177,7 @@ struct Gcd {
         int have = 0;
         uint32_t u = 0;
     };
-    __device__ int step(State &st, uint32_t x) const {
+    __device__ int step(State& st, uint32_t x) const {
         const uint32_t v = (x << r) >> (32 - s);
         if (!st.have) {
             st.u = v;
@@ -205,7 +206,7 @@ struct Hamming {
     struct State {
         int cnt = 0, x = 0, pre = 0, have = 0;
     };
-    __device__ int step(State &st, uint32_t v) const {
+    __device__ int step(State& st, uint32_t v) const {
         const uint32_t y = v << r;
         st.x += __popc(st.cnt < ldivs ? y >> (32 - s) : y >> (32 - lmods));
         if (++st.cnt < ldivs + (lmods > 0)) return -1;
@@ -218,8 +219,10 @@ struct Hamming {
             return -1;
         }
         const int c = st.pre * (L + 1) + x;
-        if (mode == 1) st.have = 0;
-        else st.pre = x;
+        if (mode == 1)
+            st.have = 0;
+        else
+            st.pre = x;
         return c;
     }
 };
@@ -232,7 +235,7 @@ struct SumColl {
         int j = 0;
         double x = 0;
     };
-    __device__ int step(State &s, uint32_t v) const {
+    __device__ int step(State& s, uint32_t v) const {
         s.x += static_cast<uint32_t>(v << r) * 0x1p-32;
         ++s.j;
         if (s.x <= g) return -1;
@@ -248,19 +251,19 @@ struct SumColl {
 struct Strip {
     int r, s;
     struct State {};
-    __device__ int step(State &, uint32_t x) const { return static_cast<int>((x << r) >> (32 - s)); }
+    __device__ int step(State&, uint32_t x) const { return static_cast<int>((x << r) >> (32 - s)); }
 };
 
-// PeriodsInStrings for a large s (2^s strings too many for a histogram): the class of the correlation of the string of s
-// bits (x << r) >> (32 - s), computed as GenerateC of TestU01 (bit k of the correlation is 1 if the string without its
-// first k bits equals the string without its last k bits), found by a binary search of the sorted correlations keys
+// PeriodsInStrings for a large s (2^s strings too many for a histogram): the class of the correlation of the string of
+// s bits (x << r) >> (32 - s), computed as GenerateC of TestU01 (bit k of the correlation is 1 if the string without
+// its first k bits equals the string without its last k bits), found by a binary search of the sorted correlations keys
 // (ncls of them, their classes in cls)
 struct Periods {
     int r, s, ncls;
-    const uint32_t *keys;
-    const int *cls;
+    const uint32_t* keys;
+    const int* cls;
     struct State {};
-    __device__ int step(State &, uint32_t x) const {
+    __device__ int step(State&, uint32_t x) const {
         uint32_t g = (x << r) >> (32 - s), d = g, c = 1;
         int lbit = s - 1;
         for (int k = 1; k < s; ++k, --lbit) {
@@ -271,8 +274,10 @@ struct Periods {
         int lo = 0, hi = ncls - 1;
         while (lo < hi) {
             const int m = (lo + hi) / 2;
-            if (keys[m] < c) lo = m + 1;
-            else hi = m;
+            if (keys[m] < c)
+                lo = m + 1;
+            else
+                hi = m;
         }
         return cls[lo];
     }
@@ -288,7 +293,7 @@ struct MatRank {
         int i = 0, j = 0;
         uint64_t cur = 0;
     };
-    __device__ int step(State &st, uint32_t x) const {
+    __device__ int step(State& st, uint32_t x) const {
         const int c = k / s, b = k % s, bits = st.j < c ? s : b;
         st.cur = st.cur << bits | (x << r) >> (32 - bits);
         if (++st.j < c + (b > 0)) return -1;
@@ -329,7 +334,7 @@ struct Tuples {
         uint64_t cell = 0;
     };
     // whether a point is completed, in p
-    __device__ bool step(State &s, uint32_t x, uint64_t &p) const {
+    __device__ bool step(State& s, uint32_t x, uint64_t& p) const {
         s.cell = (s.cell << b | (x << r) >> (32 - b)) & mask;
         if (++s.cnt < t) return false;
         if (!overlap) s.cnt = 0;
@@ -384,8 +389,7 @@ __device__ inline uint64_t mix64(uint64_t z) {
     return z ^ (z >> 31);
 }
 
-
-__device__ inline void insert(const HashTable &h, uint64_t key) {
+__device__ inline void insert(const HashTable& h, uint64_t key) {
     if (key == kEmpty) {
         if (h.part == 0) atomicAdd(h.empties, 1ULL);
         return;
@@ -403,7 +407,7 @@ __device__ inline void insert(const HashTable &h, uint64_t key) {
 }
 
 // put the key of the position pos (the index of the key in the order of the keys) into the sink
-__device__ inline void put(const Sink &s, long long pos, uint64_t key) {
+__device__ inline void put(const Sink& s, long long pos, uint64_t key) {
     if (s.h.slots) {
         insert(s.h, key);
         return;
@@ -419,8 +423,10 @@ __device__ inline void put(const Sink &s, long long pos, uint64_t key) {
 }
 
 // insert the keys a[0..n) into the hash table
-extern "C" __global__ void kinsert(const unsigned long long *a, long long n, HashTable h) {
-    for (long long i = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x; i < n; i += static_cast<long long>(gridDim.x) * blockDim.x) insert(h, a[i]);
+extern "C" __global__ void kinsert(const unsigned long long* a, long long n, HashTable h) {
+    for (long long i = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x; i < n;
+         i += static_cast<long long>(gridDim.x) * blockDim.x)
+        insert(h, a[i]);
 }
 
 // Every thread makes its share of the n observations of the test from its consecutive counters from
@@ -428,7 +434,8 @@ extern "C" __global__ void kinsert(const unsigned long long *a, long long n, Has
 // So the threads use consecutive pieces of a single stream from base, as TestU01 uses a single stream.
 // A thread needing more than stride counters sets overrun, and stops.
 template <class T>
-__device__ void test_body(const T &test, const Params &g, uint64_t base, uint64_t stride, long long n, unsigned long long *ghist, int nbins, int lds, int *overrun) {
+__device__ void test_body(const T& test, const Params& g, uint64_t base, uint64_t stride, long long n,
+                          unsigned long long* ghist, int nbins, int lds, int* overrun) {
     extern __shared__ unsigned sh[];
     if (lds) {
         for (int i = threadIdx.x; i < nbins; i += kThreads) sh[i] = 0;
@@ -454,8 +461,10 @@ __device__ void test_body(const T &test, const Params &g, uint64_t base, uint64_
             if (done < quota) {
                 const int c = test.step(s, o[l]);
                 if (c >= 0) {
-                    if (lds) atomicAdd(&sh[c], 1);
-                    else atomicAdd(&ghist[c], 1);
+                    if (lds)
+                        atomicAdd(&sh[c], 1);
+                    else
+                        atomicAdd(&ghist[c], 1);
                     ++done;
                 }
             }
@@ -468,10 +477,11 @@ __device__ void test_body(const T &test, const Params &g, uint64_t base, uint64_
     }
 }
 
-#define TESTU01_GPU_TEST_KERNEL(name, T)                                                                                     \
-    extern "C" __global__ void __launch_bounds__(kThreads) name(T test, Params g, uint64_t base, uint64_t stride, long long n, \
-                                                                unsigned long long *ghist, int nbins, int lds, int *overrun) { \
-        test_body(test, g, base, stride, n, ghist, nbins, lds, overrun);                                               \
+#define TESTU01_GPU_TEST_KERNEL(name, T)                                                                          \
+    extern "C" __global__ void __launch_bounds__(kThreads)                                                        \
+        name(T test, Params g, uint64_t base, uint64_t stride, long long n, unsigned long long* ghist, int nbins, \
+             int lds, int* overrun) {                                                                             \
+        test_body(test, g, base, stride, n, ghist, nbins, lds, overrun);                                          \
     }
 TESTU01_GPU_TEST_KERNEL(ktest_poker, Poker)
 TESTU01_GPU_TEST_KERNEL(ktest_coupon, Coupon)
@@ -494,8 +504,8 @@ TESTU01_GPU_TEST_KERNEL(ktest_matrank, MatRank)
 // H, the number of steps +1, (L + S) / 2; M, the maximum of S; J, 2 times the number of odd steps with
 // S > 0; R, the number of returns to 0; C, the number of sign changes (at the odd steps). Every thread
 // makes its share of the walks from its counters from base + tid * stride.
-extern "C" __global__ void __launch_bounds__(kThreads) kwalk(Params g, uint64_t base, uint64_t stride, long long n, int r, int s, int L,
-                                                             unsigned long long *hist, int lds) {
+extern "C" __global__ void __launch_bounds__(kThreads) kwalk(Params g, uint64_t base, uint64_t stride, long long n,
+                                                             int r, int s, int L, unsigned long long* hist, int lds) {
     extern __shared__ unsigned sh[];
     const int nb = 5 * (L + 1);
     if (lds) {
@@ -533,8 +543,10 @@ extern "C" __global__ void __launch_bounds__(kThreads) kwalk(Params g, uint64_t 
             const int idx[5] = {(L + S) / 2, M, 2 * J, R, C};
             for (int k = 0; k < 5; ++k) {
                 const int b = k * (L + 1) + min(idx[k], L);
-                if (lds) atomicAdd(&sh[b], 1u);
-                else atomicAdd(&hist[b], 1ull);
+                if (lds)
+                    atomicAdd(&sh[b], 1u);
+                else
+                    atomicAdd(&hist[b], 1ull);
             }
             S = S2 = M = J = R = C = step = v = 0;
             ++done;
@@ -554,8 +566,9 @@ extern "C" __global__ void __launch_bounds__(kThreads) kwalk(Params g, uint64_t 
 // values, of F the Irwin-Hall distribution by the cubic Hermite interpolation of the table tab of F and its
 // density at the points i * hstep (i < ntab); MaxOft (mode 2), the maximum of t values, of F(x) = x^t (as the
 // histogram of ktest_maxoft, for the same counters: the same observations).
-extern "C" __global__ void __launch_bounds__(kThreads) kuniform(int mode, int r, int t, Params g, uint64_t base, uint64_t stride, long long n, const double *tab,
-                                                                int ntab, double hstep, Sink sk) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    kuniform(int mode, int r, int t, Params g, uint64_t base, uint64_t stride, long long n, const double* tab, int ntab,
+             double hstep, Sink sk) {
     const long long nthreads = static_cast<long long>(gridDim.x) * kThreads;
     const long long tid = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x;
     const long long quota = n / nthreads + (tid < n % nthreads);
@@ -576,7 +589,8 @@ extern "C" __global__ void __launch_bounds__(kThreads) kuniform(int mode, int r,
             if (++cnt < t) continue;
             double f;
             if (mode == 0) {  // FDistProd of TestU01
-                if (acc <= 0) f = 0;
+                if (acc <= 0)
+                    f = 0;
                 else {
                     const double lg = log(acc);
                     double sum = 1, vt = 1, jt = 1;
@@ -593,7 +607,8 @@ extern "C" __global__ void __launch_bounds__(kThreads) kuniform(int mode, int r,
             } else {
                 const double x = acc / hstep;
                 const int i = min(max(static_cast<int>(x), 0), ntab - 2);
-                const double s = x - i, F0 = tab[2 * i], d0 = tab[2 * i + 1] * hstep, F1 = tab[2 * i + 2], d1 = tab[2 * i + 3] * hstep;
+                const double s = x - i, F0 = tab[2 * i], d0 = tab[2 * i + 1] * hstep, F1 = tab[2 * i + 2],
+                             d1 = tab[2 * i + 3] * hstep;
                 const double s2 = s * s, s3 = s2 * s;
                 f = (2 * s3 - 3 * s2 + 1) * F0 + (s3 - 2 * s2 + s) * d0 + (-2 * s3 + 3 * s2) * F1 + (s3 - s2) * d1;
             }
@@ -607,15 +622,17 @@ extern "C" __global__ void __launch_bounds__(kThreads) kuniform(int mode, int r,
 }
 
 // the share [a, e) of the positions [0, n) of a thread
-#define TESTU01_GPU_SHARE(n)                                                                    \
-    const long long nthreads = static_cast<long long>(gridDim.x) * kThreads;              \
-    const long long tid = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x;    \
-    const long long a = tid * ((n) / nthreads) + min(tid, (n) % nthreads), e = a + (n) / nthreads + (tid < (n) % nthreads)
+#define TESTU01_GPU_SHARE(n)                                                           \
+    const long long nthreads = static_cast<long long>(gridDim.x) * kThreads;           \
+    const long long tid = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; \
+    const long long a = tid * ((n) / nthreads) + min(tid, (n) % nthreads),             \
+                    e = a + (n) / nthreads + (tid < (n) % nthreads)
 
 // AutoCor (sstring_AutoCor): the number of differing bits at the distance d (1 <= d <= s) in the bits of
 // the values (x << r) >> (32 - s) (most significant first) of the single sequence from start: the bits of
 // the values [0, n) against those d later (the value n is read too); every thread adds that of its share.
-extern "C" __global__ void __launch_bounds__(kThreads) kautocor(Params g, uint64_t start, long long n, int r, int s, int d, unsigned long long *cnt) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    kautocor(Params g, uint64_t start, long long n, int r, int s, int d, unsigned long long* cnt) {
     TESTU01_GPU_SHARE(n);
     if (a == e) return;
     unsigned long long c = 0;
@@ -640,7 +657,8 @@ extern "C" __global__ void __launch_bounds__(kThreads) kautocor(Params g, uint64
 
 // SampleCorr (svaria_SampleCorr): the sum over i in [k, n) of u_{i-k} u_i - 1/4 of the values
 // u = (x << r) / 2^32 of the single sequence from start; every thread adds that of its share of i.
-extern "C" __global__ void __launch_bounds__(kThreads) ksamplecorr(Params g, uint64_t start, long long n, int r, int k, double *sum) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    ksamplecorr(Params g, uint64_t start, long long n, int r, int k, double* sum) {
     TESTU01_GPU_SHARE(n);
     const long long a0 = max(a, static_cast<long long>(k));
     if (a0 >= e) return;
@@ -655,8 +673,10 @@ extern "C" __global__ void __launch_bounds__(kThreads) ksamplecorr(Params g, uin
             const long long q = q0 + l;
             if (q >= e) break;
             const double u = static_cast<uint32_t>(o[l] << r) * 0x1p-32;
-            if (fill >= k) acc += buf[q % k] * u - 0.25;
-            else ++fill;
+            if (fill >= k)
+                acc += buf[q % k] * u - 0.25;
+            else
+                ++fill;
             buf[q % k] = u;
         }
     }
@@ -667,7 +687,8 @@ extern "C" __global__ void __launch_bounds__(kThreads) ksamplecorr(Params g, uin
 // of the single sequence from start; a run ends where the next bit differs. Every thread counts the runs
 // ending in its share of the values (from k bits before it, to know their lengths up to k), by their
 // length lumped at k: cnt[0..k-1] for the runs of 0s, cnt[k..2k-1] of 1s.
-extern "C" __global__ void __launch_bounds__(kThreads) kbitrun(Params g, uint64_t start, long long n, int r, int s, int k, unsigned long long *cnt) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    kbitrun(Params g, uint64_t start, long long n, int r, int s, int k, unsigned long long* cnt) {
     TESTU01_GPU_SHARE(n);
     if (a == e) return;
     const long long back = (k + s - 1) / s + 1;
@@ -709,7 +730,7 @@ struct RunSummary {
     long long pre, suf, best;
     int full;
 };
-__device__ inline RunSummary combine(const RunSummary &x, const RunSummary &y) {
+__device__ inline RunSummary combine(const RunSummary& x, const RunSummary& y) {
     RunSummary z;
     z.full = x.full && y.full;
     z.pre = x.full ? x.pre + y.pre : x.pre;
@@ -718,7 +739,8 @@ __device__ inline RunSummary combine(const RunSummary &x, const RunSummary &y) {
     z.best = max(z.best, max(z.pre, z.suf));
     return z;
 }
-extern "C" __global__ void __launch_bounds__(kThreads) klonghead(Params g, uint64_t start, long long K, int r, int s, long long *longest) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    klonghead(Params g, uint64_t start, long long K, int r, int s, long long* longest) {
     __shared__ RunSummary sh[kThreads];
     const long long blk = blockIdx.x, t = threadIdx.x;
     const long long a = t * (K / kThreads) + min(t, K % kThreads), e = a + K / kThreads + (t < K % kThreads);
@@ -755,7 +777,8 @@ extern "C" __global__ void __launch_bounds__(kThreads) klonghead(Params g, uint6
 // b bits of x << r) of the single sequence from the position start, made circular as in TestU01 (the
 // last t - 1 tuples wrap to the first values), counted in cnt (2^(b t) cells) and the (t - 1)-tuples in
 // cnt1. Every thread takes the tuples starting in its share of the positions.
-extern "C" __global__ void __launch_bounds__(kThreads) kserial(Params g, uint64_t start, long long n, int r, int b, int t, unsigned *cnt, unsigned *cnt1) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    kserial(Params g, uint64_t start, long long n, int r, int b, int t, unsigned* cnt, unsigned* cnt1) {
     const long long nthreads = static_cast<long long>(gridDim.x) * kThreads;
     const long long tid = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x;
     const long long a = tid * (n / nthreads) + min(tid, n % nthreads), e = a + n / nthreads + (tid < n % nthreads);
@@ -767,7 +790,8 @@ extern "C" __global__ void __launch_bounds__(kThreads) kserial(Params g, uint64_
         // the values from q0 (wrapping past n to the first ones), by kLanes from the position q0 mod n
         uint32_t o[kLanes];
         const long long w0 = q0 % n;
-        if (w0 + kLanes <= n) testu01_gpu_generate(g, start + w0, o);
+        if (w0 + kLanes <= n)
+            testu01_gpu_generate(g, start + w0, o);
         else
             for (int l = 0; l < kLanes; ++l) {
                 uint32_t oo[kLanes];
@@ -790,7 +814,8 @@ extern "C" __global__ void __launch_bounds__(kThreads) kserial(Params g, uint64_
 // CollisionOver of permutations (sknuth_CollisionPermut): the cell (in [0, t!), t <= 20) of the order of
 // t non-overlapping values u = (x << r) / 2^32, numbered as smultin_GenerCellPermut; the points of n cells
 // from the counters of every thread are put into the sink
-extern "C" __global__ void __launch_bounds__(kThreads) kperm_points(int r, int t, Params g, uint64_t base, uint64_t stride, long long n, Sink sk) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    kperm_points(int r, int t, Params g, uint64_t base, uint64_t stride, long long n, Sink sk) {
     const long long nthreads = static_cast<long long>(gridDim.x) * kThreads;
     const long long tid = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x;
     const long long quota = n / nthreads + (tid < n % nthreads);
@@ -828,10 +853,12 @@ extern "C" __global__ void __launch_bounds__(kThreads) kperm_points(int r, int t
 // for up, above it for down; equal values continue it). Every thread takes its share of the positions,
 // and starts 7 values before it (where it can) to know the length of a run ending in it (lumped at 6), so
 // the counts are exactly those of the single sequence. cnt[0..5]: the runs of length 1..6+.
-extern "C" __global__ void __launch_bounds__(kThreads) krun(Params g, uint64_t start, long long n, int r, int up, unsigned long long *cnt) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    krun(Params g, uint64_t start, long long n, int r, int up, unsigned long long* cnt) {
     const long long nthreads = static_cast<long long>(gridDim.x) * kThreads;
     const long long tid = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x;
-    const uint64_t a = start + tid * (n / nthreads) + min(tid, n % nthreads), b = a + n / nthreads + (tid < n % nthreads);
+    const uint64_t a = start + tid * (n / nthreads) + min(tid, n % nthreads),
+                   b = a + n / nthreads + (tid < n % nthreads);
     if (a == b) return;
     const uint64_t p0 = a - start > 7 ? a - 7 : start;
     uint64_t last = p0 == start ? start : p0 - 6;  // the start of the current run (or one 6 values before)
@@ -859,7 +886,8 @@ extern "C" __global__ void __launch_bounds__(kThreads) krun(Params g, uint64_t s
 // Every thread makes its share of the n points of the tuples from its consecutive counters from
 // base + tid * stride (the stride covers the values of its points), and puts them into the sink (in the
 // order of the threads).
-extern "C" __global__ void __launch_bounds__(kThreads) kpoints(Tuples tup, Params g, uint64_t base, uint64_t stride, long long n, Sink sk) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    kpoints(Tuples tup, Params g, uint64_t base, uint64_t stride, long long n, Sink sk) {
     const long long nthreads = static_cast<long long>(gridDim.x) * kThreads;
     const long long tid = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x;
     const long long quota = n / nthreads + (tid < n % nthreads);
@@ -885,11 +913,12 @@ extern "C" __global__ void __launch_bounds__(kThreads) kpoints(Tuples tup, Param
 // MatrixRank of large matrices: the rows of nmat l x k matrices of W 64-bit words per row (the row j of all
 // of them in order takes vpr values from base + j vpr, c = k / s values of s bits (x << r) >> (32 - s) and
 // one more of b = k % s bits if b > 0), a thread per row
-extern "C" __global__ void __launch_bounds__(kThreads) kmat_fill(Params g, uint64_t base, long long rows, int r, int s, int k, int W,
-                                                                 unsigned long long *out) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    kmat_fill(Params g, uint64_t base, long long rows, int r, int s, int k, int W, unsigned long long* out) {
     const int c = k / s, b = k % s, vpr = c + (b > 0);
-    for (long long j = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; j < rows; j += static_cast<long long>(gridDim.x) * kThreads) {
-        unsigned long long *row = out + j * W;
+    for (long long j = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; j < rows;
+         j += static_cast<long long>(gridDim.x) * kThreads) {
+        unsigned long long* row = out + j * W;
         for (int w = 0; w < W; ++w) row[w] = 0;
         uint32_t o[kLanes];
         uint64_t pos = base + static_cast<uint64_t>(j) * vpr;
@@ -913,11 +942,12 @@ extern "C" __global__ void __launch_bounds__(kThreads) kmat_fill(Params g, uint6
 // MatrixRank of large matrices: the rank over GF(2) of every matrix (a block each) by the forward Gaussian
 // elimination of its rows in place; the rows at and below the rank are zero in the columns before the
 // current one, so that only their words from the column on are read and written.
-extern "C" __global__ void __launch_bounds__(kThreads) kmat_rank(unsigned long long *mats, int l, int k, int W, int *ranks) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    kmat_rank(unsigned long long* mats, int l, int k, int W, int* ranks) {
     __shared__ int piv;
     __shared__ unsigned flag[(5000 + 31) / 32 + 1];  // the rows with the bit of the column (l <= 5000)
-    __shared__ unsigned long long prow[128];           // the pivot row (W <= 128)
-    unsigned long long *M = mats + static_cast<long long>(blockIdx.x) * l * W;
+    __shared__ unsigned long long prow[128];         // the pivot row (W <= 128)
+    unsigned long long* M = mats + static_cast<long long>(blockIdx.x) * l * W;
     int rank = 0;
     for (int col = 0; col < k && rank < l; ++col) {
         const int w = col >> 6;
@@ -943,8 +973,10 @@ extern "C" __global__ void __launch_bounds__(kThreads) kmat_rank(unsigned long l
         }
         if (threadIdx.x == 0 && p != rank) {  // the flag of the row moved to p
             const bool fr = (flag[rank >> 5] >> (rank & 31)) & 1;
-            if (fr) atomicOr(&flag[p >> 5], 1u << (p & 31));
-            else atomicAnd(&flag[p >> 5], ~(1u << (p & 31)));
+            if (fr)
+                atomicOr(&flag[p >> 5], 1u << (p & 31));
+            else
+                atomicAnd(&flag[p >> 5], ~(1u << (p & 31)));
         }
         __syncthreads();
         // eliminate the column from the rows below the pivot
@@ -964,18 +996,22 @@ extern "C" __global__ void __launch_bounds__(kThreads) kmat_rank(unsigned long l
 // values of s bits (x << r) >> (32 - s), and one of L % s bits if any), into the sink at their positions i; a
 // thread takes 16 consecutive blocks. For s > L, as TestU01: every value of s bits gives s / L blocks, from its
 // low bits up (block = sBits % 2^L, then sBits /= 2^L); a thread takes 16 consecutive values.
-extern "C" __global__ void __launch_bounds__(kThreads) kappear(Params g, uint64_t base, long long n, int r, int s, int L, int ibits, Sink sk) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    kappear(Params g, uint64_t base, long long n, int r, int s, int L, int ibits, Sink sk) {
     if (s > L) {
         const int per = s / L;
         const long long nv = (n + per - 1) / per, groups = (nv + kLanes - 1) / kLanes;
-        for (long long q = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; q < groups; q += static_cast<long long>(gridDim.x) * kThreads) {
+        for (long long q = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; q < groups;
+             q += static_cast<long long>(gridDim.x) * kThreads) {
             uint32_t o[kLanes];
             testu01_gpu_generate(g, base + static_cast<uint64_t>(q) * kLanes, o);
             for (int j = 0; j < kLanes; ++j) {
                 uint32_t bits = (o[j] << r) >> (32 - s);
                 for (int k = 0; k < per; ++k) {
                     const long long i = (q * kLanes + j) * per + k;
-                    if (i < n) put(sk, i, static_cast<uint64_t>(bits & ((UINT32_C(1) << L) - 1)) << ibits | static_cast<uint64_t>(i));
+                    if (i < n)
+                        put(sk, i,
+                            static_cast<uint64_t>(bits & ((UINT32_C(1) << L) - 1)) << ibits | static_cast<uint64_t>(i));
                     bits >>= L;
                 }
             }
@@ -984,7 +1020,8 @@ extern "C" __global__ void __launch_bounds__(kThreads) kappear(Params g, uint64_
     }
     const int c = L / s, b = L % s, vpb = c + (b > 0);
     const long long groups = (n + 15) / 16;
-    for (long long q = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; q < groups; q += static_cast<long long>(gridDim.x) * kThreads) {
+    for (long long q = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; q < groups;
+         q += static_cast<long long>(gridDim.x) * kThreads) {
         uint32_t o[kLanes];
         uint64_t pos = base + static_cast<uint64_t>(q) * 16 * vpb;
         int have = 0, at = 0;
@@ -1008,24 +1045,29 @@ extern "C" __global__ void __launch_bounds__(kThreads) kappear(Params g, uint64_
 
 // the spacings y[i + 1] - y[i] of the n sorted points y inserted into the hash table (h.slots), or written to
 // d[i] (n - 1 of them)
-extern "C" __global__ void kspacings(const unsigned long long *y, long long n, HashTable h, unsigned long long *d) {
-    for (long long i = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x; i + 1 < n; i += static_cast<long long>(gridDim.x) * blockDim.x) {
-        if (h.slots) insert(h, y[i + 1] - y[i]);
-        else d[i] = y[i + 1] - y[i];
+extern "C" __global__ void kspacings(const unsigned long long* y, long long n, HashTable h, unsigned long long* d) {
+    for (long long i = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x; i + 1 < n;
+         i += static_cast<long long>(gridDim.x) * blockDim.x) {
+        if (h.slots)
+            insert(h, y[i + 1] - y[i]);
+        else
+            d[i] = y[i + 1] - y[i];
     }
 }
 
 // Fourier3: the bits of nseq sequences of n bits, each from kall consecutive values from base + q * kall
 // (the strings of s bits (x << r) >> (32 - s), the most significant bit first; the bits beyond n are
 // dropped), as 1.0 for a 1 and -1.0 for a 0, to a[q * n + i]. A thread takes kLanes values.
-extern "C" __global__ void __launch_bounds__(kThreads) kfourier_bits(Params g, uint64_t base, long long nseq, int kall, int n, int r, int s, double *a) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    kfourier_bits(Params g, uint64_t base, long long nseq, int kall, int n, int r, int s, double* a) {
     const int chunks = (kall + kLanes - 1) / kLanes;
-    for (long long c = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; c < nseq * chunks; c += static_cast<long long>(gridDim.x) * kThreads) {
+    for (long long c = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; c < nseq * chunks;
+         c += static_cast<long long>(gridDim.x) * kThreads) {
         const long long q = c / chunks;
         const int k0 = static_cast<int>(c % chunks) * kLanes;
         uint32_t o[kLanes];
         testu01_gpu_generate(g, base + static_cast<uint64_t>(q) * kall + k0, o);
-        double *row = a + q * n;
+        double* row = a + q * n;
 #pragma unroll
         for (int l = 0; l < kLanes; ++l) {
             const int k = k0 + l;
@@ -1041,7 +1083,7 @@ extern "C" __global__ void __launch_bounds__(kThreads) kfourier_bits(Params g, u
 
 // Fourier3: b[i] += |F_i|^2 (in double) over the nseq transforms of n / 2 + 1 complex coefficients each, for
 // i = 1..n/4 (a thread per i, so the sums are deterministic)
-extern "C" __global__ void kfourier_acc(const double *f, long long nseq, int n, double *b) {
+extern "C" __global__ void kfourier_acc(const double* f, long long nseq, int n, double* b) {
     const int i = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x + 1;
     if (i > n / 4) return;
     const long long nc = n / 2 + 1;
@@ -1054,9 +1096,11 @@ extern "C" __global__ void kfourier_acc(const double *f, long long nseq, int n, 
 }
 
 // the count consecutive outputs from the position base of the sequence, to out
-extern "C" __global__ void __launch_bounds__(kThreads) kcp_outputs(Params g, uint64_t base, long long count, uint32_t *out) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    kcp_outputs(Params g, uint64_t base, long long count, uint32_t* out) {
     const long long chunks = (count + kLanes - 1) / kLanes;
-    for (long long q = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; q < chunks; q += static_cast<long long>(gridDim.x) * kThreads) {
+    for (long long q = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; q < chunks;
+         q += static_cast<long long>(gridDim.x) * kThreads) {
         uint32_t o[kLanes];
         testu01_gpu_generate(g, base + static_cast<uint64_t>(q) * kLanes, o);
 #pragma unroll
@@ -1068,9 +1112,11 @@ extern "C" __global__ void __launch_bounds__(kThreads) kcp_outputs(Params g, uin
 // The points i < n of t <= kLanes coordinates (the outputs from the position base + i t) whose first
 // coordinate is in [lo, lo + span) of the torus, appended to out (up to cap points; count counts all).
 // ClosePairs takes the points by slabs of the first coordinate this way, when they don't fit in memory.
-extern "C" __global__ void __launch_bounds__(kThreads) kcp_slab(Params g, uint64_t base, long long n, int t, uint32_t lo, uint64_t span, uint32_t *out,
-                                                                unsigned long long *count, long long cap) {
-    for (long long i = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; i < n; i += static_cast<long long>(gridDim.x) * kThreads) {
+extern "C" __global__ void __launch_bounds__(kThreads)
+    kcp_slab(Params g, uint64_t base, long long n, int t, uint32_t lo, uint64_t span, uint32_t* out,
+             unsigned long long* count, long long cap) {
+    for (long long i = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; i < n;
+         i += static_cast<long long>(gridDim.x) * kThreads) {
         uint32_t o[kLanes];
         testu01_gpu_generate(g, base + static_cast<uint64_t>(i) * t, o);
         if (static_cast<uint32_t>(o[0] - lo) >= span) continue;
@@ -1081,16 +1127,19 @@ extern "C" __global__ void __launch_bounds__(kThreads) kcp_slab(Params g, uint64
 }
 
 // the cell of a coordinate x along a gridded coordinate, and the cell of a point (along the first g)
-__device__ inline uint32_t cp_coord_cell(uint32_t x, const CpGrid &gr) { return static_cast<uint32_t>((static_cast<uint64_t>(x) * gr.c) >> 32); }
-__device__ inline uint32_t cp_cell(const uint32_t *x, const CpGrid &gr) {
+__device__ inline uint32_t cp_coord_cell(uint32_t x, const CpGrid& gr) {
+    return static_cast<uint32_t>((static_cast<uint64_t>(x) * gr.c) >> 32);
+}
+__device__ inline uint32_t cp_cell(const uint32_t* x, const CpGrid& gr) {
     uint32_t id = 0;
     for (int d = gr.g - 1; d >= 0; --d) id = id * gr.c + cp_coord_cell(x[d], gr);
     return id;
 }
 
 // the cell of every point, and the number of points per cell
-extern "C" __global__ void kcp_cells(const uint32_t *pts, long long n, CpGrid gr, uint32_t *cell, unsigned *count) {
-    for (long long i = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x; i < n; i += static_cast<long long>(gridDim.x) * blockDim.x) {
+extern "C" __global__ void kcp_cells(const uint32_t* pts, long long n, CpGrid gr, uint32_t* cell, unsigned* count) {
+    for (long long i = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x; i < n;
+         i += static_cast<long long>(gridDim.x) * blockDim.x) {
         const uint32_t id = cp_cell(pts + i * gr.t, gr);
         cell[i] = id;
         atomicAdd(&count[id], 1);
@@ -1098,8 +1147,10 @@ extern "C" __global__ void kcp_cells(const uint32_t *pts, long long n, CpGrid gr
 }
 
 // the points sorted by the cells (in any order within a cell), by the cursors of the cells
-extern "C" __global__ void kcp_scatter(const uint32_t *pts, long long n, int t, const uint32_t *cell, unsigned long long *cursor, uint32_t *out) {
-    for (long long i = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x; i < n; i += static_cast<long long>(gridDim.x) * blockDim.x) {
+extern "C" __global__ void kcp_scatter(const uint32_t* pts, long long n, int t, const uint32_t* cell,
+                                       unsigned long long* cursor, uint32_t* out) {
+    for (long long i = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x; i < n;
+         i += static_cast<long long>(gridDim.x) * blockDim.x) {
         const unsigned long long j = atomicAdd(&cursor[cell[i]], 1);
         for (int d = 0; d < t; ++d) out[j * t + d] = pts[i * t + d];
     }
@@ -1107,14 +1158,17 @@ extern "C" __global__ void kcp_scatter(const uint32_t *pts, long long n, int t, 
 
 // The distances below dlim of the pairs of the points sorted by the cells, to dist (the first cap of
 // them; ndist counts all), but those of two points outside the core [core_lo, core_lo + core_w) of the
-// first coordinate (the points of a slab and of its margin below; core_w = 2^32 for all). Every point i looks at the points j > i of its cell and all the points of
-// the neighbouring cells of the offsets after the zero offset (in the order of the offsets in
+// first coordinate (the points of a slab and of its margin below; core_w = 2^32 for all). Every point i looks at the
+// points j > i of its cell and all the points of the neighbouring cells of the offsets after the zero offset (in the
+// order of the offsets in
 // {-1, 0, 1}^g), so that every pair is seen once (c >= 3 keeps the neighbours distinct). The
 // coordinates outside the grid are compared first, as the gridded ones are close already.
-extern "C" __global__ void __launch_bounds__(kThreads) kcp_pairs(const uint32_t *pts, long long n, CpGrid gr, const unsigned long long *start, const unsigned *count,
-                                                                 uint32_t core_lo, uint64_t core_w, uint32_t *dist, unsigned *ndist, unsigned cap) {
-    for (long long i = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; i < n; i += static_cast<long long>(gridDim.x) * kThreads) {
-        const uint32_t *p = pts + i * gr.t;
+extern "C" __global__ void __launch_bounds__(kThreads)
+    kcp_pairs(const uint32_t* pts, long long n, CpGrid gr, const unsigned long long* start, const unsigned* count,
+              uint32_t core_lo, uint64_t core_w, uint32_t* dist, unsigned* ndist, unsigned cap) {
+    for (long long i = static_cast<long long>(blockIdx.x) * kThreads + threadIdx.x; i < n;
+         i += static_cast<long long>(gridDim.x) * kThreads) {
+        const uint32_t* p = pts + i * gr.t;
         const bool pcore = static_cast<uint32_t>(p[0] - core_lo) < core_w;
         uint32_t cc[kCpMaxGrid];  // the cell along every gridded coordinate
         for (int d = 0; d < gr.g; ++d) cc[d] = cp_coord_cell(p[d], gr);
@@ -1127,10 +1181,11 @@ extern "C" __global__ void __launch_bounds__(kThreads) kcp_pairs(const uint32_t 
                 digit[d] = kk % 3;
                 kk /= 3;
             }
-            for (int d = gr.g - 1; d >= 0; --d) id = id * gr.c + (cc[d] + gr.c + static_cast<uint32_t>(digit[d]) - 1) % gr.c;
+            for (int d = gr.g - 1; d >= 0; --d)
+                id = id * gr.c + (cc[d] + gr.c + static_cast<uint32_t>(digit[d]) - 1) % gr.c;
             const long long b = static_cast<long long>(start[id]), e = b + count[id];
             for (long long j = k == (noff - 1) / 2 ? i + 1 : b; j < e; ++j) {
-                const uint32_t *q = pts + j * gr.t;
+                const uint32_t* q = pts + j * gr.t;
                 if (!pcore && static_cast<uint32_t>(q[0] - core_lo) >= core_w) continue;  // a pair of the slab below
                 uint32_t m = 0;
                 for (int d = gr.g; d < gr.t + gr.g && m < gr.dlim; ++d) {  // the coordinates outside the grid first
