@@ -21,8 +21,7 @@
 // writing the 32-bit outputs at the positions pos, pos + 1, ..., pos + kLanes - 1 of the sequence. It is
 // compiled after the device code of the library, so it is inlined into the kernels; hiprtc and NVRTC
 // have no standard headers, but uint32_t, uint64_t, UINT32_C and UINT64_C are available.
-#ifndef TESTU01_GPU_HPP_
-#define TESTU01_GPU_HPP_
+#pragma once
 
 #include <cmath>
 #include <functional>
@@ -139,5 +138,3 @@ private:
 };
 
 }  // namespace testu01_gpu
-
-#endif

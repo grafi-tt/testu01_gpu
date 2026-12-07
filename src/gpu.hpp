@@ -4,8 +4,7 @@
 // build, for TESTU01_GPU_BACKEND=CUDA). The memory and the errors go by the names gpu*, mapped to those of the
 // backend; the run-time compilation (hiprtc or NVRTC), the modules and the FFTs (rocFFT or cuFFT) differ more,
 // and are written for each backend where they are used.
-#ifndef TESTU01_GPU_GPU_HPP_
-#define TESTU01_GPU_GPU_HPP_
+#pragma once
 
 #ifdef TESTU01_GPU_CUDA
 
@@ -43,7 +42,5 @@ using gpuFunction_t = CUfunction;
 #define gpuMemcpyHostToDevice hipMemcpyHostToDevice
 using gpuModule_t = hipModule_t;
 using gpuFunction_t = hipFunction_t;
-
-#endif
 
 #endif

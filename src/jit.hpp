@@ -2,8 +2,7 @@
 //
 // The run-time compilation of the kernels for a generator (Generator::Impl, defined in jit.hip), and what the host
 // code needs to use them: the checks of the errors of the GPU runtime (CK) and the launches of the kernels.
-#ifndef TESTU01_GPU_JIT_HPP_
-#define TESTU01_GPU_JIT_HPP_
+#pragma once
 
 #include <format>
 #include <stdexcept>
@@ -81,5 +80,3 @@ void launch(gpuFunction_t f, unsigned grid, unsigned block, unsigned shmem, A...
 }
 
 }  // namespace testu01_gpu
-
-#endif

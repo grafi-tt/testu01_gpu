@@ -2,8 +2,7 @@
 //
 // The parameters of a generator for testu01_gpu, shared by the host and the device code.
 // The file is included by the host code, as well as the device code which is compiled by hiprtc or NVRTC.
-#ifndef TESTU01_GPU_PARAMS_HPP_
-#define TESTU01_GPU_PARAMS_HPP_
+#pragma once
 
 #if defined(__HIPCC_RTC__) || defined(__CUDACC_RTC__)
 #ifdef __HIPCC_RTC__
@@ -41,5 +40,3 @@ struct Params {
 };
 
 }  // namespace testu01_gpu
-
-#endif

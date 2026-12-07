@@ -5,8 +5,7 @@
 // in testu01_gpu.hpp), which defines testu01_gpu_generate; so the generator is inlined into the kernels as
 // straight-line code. The library includes this file too, for the parameters of the kernels (the
 // structs); the device functions and the kernels are compiled only at run time (TESTU01_GPU_RTC).
-#ifndef TESTU01_GPU_DEVICE_HPP_
-#define TESTU01_GPU_DEVICE_HPP_
+#pragma once
 
 #if defined(__HIPCC_RTC__) || defined(__CUDACC_RTC__)
 #define TESTU01_GPU_RTC 1
@@ -1205,5 +1204,3 @@ extern "C" __global__ void __launch_bounds__(kThreads)
 
 }  // namespace detail
 }  // namespace testu01_gpu
-
-#endif
