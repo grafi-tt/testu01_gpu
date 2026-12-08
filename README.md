@@ -306,4 +306,4 @@ Leaving out the discrete statistics, each of the 150 statistics was tested by a 
 
 ## License
 
-Apache License 2.0 ([LICENSE](LICENSE)).
+Apache License 2.0 ([LICENSE](LICENSE)). The tests are ported from TestU01, also under the Apache License 2.0; see [NOTICE](NOTICE) for its copyright notice.

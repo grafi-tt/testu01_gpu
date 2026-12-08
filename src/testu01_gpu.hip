@@ -1,42 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// testu01_gpu: the tests of BigCrush, implemented on GPU (LinearComp and LempelZiv on the host) (see README.md for the
-// tests and their differences from TestU01).
-//
-// The tests are those of BigCrush, reimplemented after the source code of TestU01 1.2.3 (so this file
-// is also subject to the license of TestU01; see NOTICE) with the same parameters as their instances in
-// BigCrush: sknuth_SimpPoker, sknuth_CouponCollector, sknuth_Gap, sknuth_MaxOft, smarsa_CollisionOver,
-// smarsa_BirthdaySpacings, snpair_ClosePairs, sknuth_Permutation, sknuth_Run, smarsa_SerialOver,
-// sknuth_CollisionPermut, svaria_WeightDistrib, smarsa_Savir2, smarsa_GCD, sstring_HammingWeight2,
-// sstring_HammingCorr, sstring_HammingIndep, sstring_Run, sstring_LongestHeadRun, sstring_AutoCor,
-// svaria_SampleCorr, svaria_SampleProd, svaria_SampleMean, swalk_RandomWalk1, sstring_PeriodsInStrings and
-// svaria_SumCollector, sspectral_Fourier3, scomp_LinearComp, smarsa_MatrixRank, svaria_AppearanceSpacings and
-// scomp_LempelZiv (in the order they were added, so that the positions of the earlier ones stay as before). SerialOver,
-// Run, the runs of bits, AutoCor and SampleCorr see the single sequence exactly (every thread from a few values before
-// its share); the others make their observations from the consecutive positions of every thread (the tests of blocks:
-// an observation does not span threads). Where TestU01 takes a statistic of a wrong variance, the right one is taken:
-// the number of the runs of bits (sstring_Run, B / 16 for B bits) and SampleCorr (13/144 per term); the runs of bits
-// are counted in a fixed number of values instead of until n runs. The other differences: the chi-squares merge the
-// classes below 10 expected from the low end (gofs_MergeClasses of TestU01 from both); HammingWeight2
-// counts the weights within 12 standard deviations; LongestHeadRun starts every block afresh. Every test
-// (and replication) takes the next range of consecutive positions from the first one, i.e. a single
-// stream as in TestU01, and every thread runs the test on its own consecutive piece of it; the counts of
-// the categories are accumulated in histograms. (Pieces at positions far apart, e.g. differing only in
-// the bits 28 and above, would compare outputs of related counters, which a single stream of TestU01
-// doesn't, and the low bits of weak counter-based generators fail such comparisons.) The collisions of
-// CollisionOver (overlapping t-tuples) and of the spacings of BirthdaySpacings (non-overlapping t-tuples,
-// sorted on GPU by rocThrust or Thrust) are counted exactly by a hash table on GPU (in the cache of the GPU, in
-// passes over the points), and compared with a Poisson distribution
-// (fbar_Poisson1), as TestU01 does for these parameters. Beyond the memory budget, the points are made again
-// by parts (see count_equal, sorted_parts and close_pairs), with the same results.
-// ClosePairs finds the close pairs of the points in the torus (the maximum norm) in a grid of cells on
-// GPU (see close_pairs), and computes the six statistics of TestU01 on the host (NP, mNP, mNP1, mNP2,
-// NJumps and mNP2S). The streams differ from those of TestU01, so the p-values agree only statistically.
-// As in TestU01, a value in [0, d) is floor(d * u) of u = (x << r) / 2^32 for the output x, i.e. the r
-// most significant bits are dropped. The categories with an expected count below 10 are merged with their
-// neighbours, and the p-value is that of the chi-square statistic (fbar_ChiSquare2 of TestU01's
-// probdist); for MaxOft, that of the sum over the N replications. Fourier3 transforms the sequences of bits
-// by rocFFT or cuFFT (in double, so that its statistics agree with those of TestU01 on the same outputs).
+// testu01_gpu: the tests of TestU01 on GPU (see README.md for the tests, how they are computed, and their differences
+// from TestU01).
 //
 // The backend is HIP (ROCm: hiprtc, rocFFT, rocThrust), or CUDA if TESTU01_GPU_CUDA is defined (NVRTC, cuFFT,
 // Thrust); see gpu.hpp. This file runs the instances of the tests (Battery, a member function run of Session per
