@@ -11,8 +11,8 @@
 #                             compiled at run time for the device); default gfx1030
 #   CMAKE_CUDA_ARCHITECTURES  (CUDA) the GPU architectures of the kernels of Thrust; default native (the GPUs of
 #                             the build machine), or those of nvcc if it finds none
-#   TESTU01_GPU_BUILD_TESTU01 build the libraries probdist and mylib of TestU01 from its source, downloaded from
-#                             GitHub (default ON)
+#   TESTU01_GPU_BUILD_TESTU01 build the libraries probdist and mylib of TestU01 (and testu01, which the library
+#                             doesn't use) from its source, downloaded from GitHub (default ON)
 #   TestU01_ROOT              the installation prefix of TestU01 (its headers, probdist and mylib), also as an
 #                             environment variable. Has effect only if TESTU01_GPU_BUILD_TESTU01 is OFF.
 #   TESTU01_GPU_HOST_FLAGS    flags of the host code only (default none, portable), e.g. -march=native for the
@@ -198,9 +198,9 @@ install(
 )
 if(TESTU01_GPU_BUILD_TESTU01)
   # the static libraries of TestU01 built here, which the users of a static testu01_gpu link (see the package)
+  # (BuildTestU01 builds them where it is first included, which may be a project building testu01_gpu along)
   install(
-    FILES ${CMAKE_CURRENT_BINARY_DIR}/testu01/lib/libprobdist.a
-          ${CMAKE_CURRENT_BINARY_DIR}/testu01/lib/libmylib.a
+    FILES $<TARGET_FILE:TestU01::probdist> $<TARGET_FILE:TestU01::mylib>
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/testu01_gpu
   )
 endif()
