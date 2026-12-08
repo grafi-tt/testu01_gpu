@@ -179,7 +179,7 @@ install(
   DESTINATION ${cmakedir}
 )
 install(
-  FILES LICENSE LICENSE.TestU01 NOTICE
+  FILES LICENSE NOTICE
   DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/testu01_gpu
 )
 include(CMakePackageConfigHelpers)
