@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The computations on the device memory of the tests (see memory.hpp), with rocThrust or Thrust.
-#include "memory.hpp"
+// The computations on the device memory of the tests (see memory.h), with rocThrust or Thrust.
+#include "memory.h"
 
 #include <thrust/binary_search.h>
 #include <thrust/copy.h>

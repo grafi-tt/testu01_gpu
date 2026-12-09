@@ -16,7 +16,7 @@
 #include <string_view>
 #include <vector>
 
-#include "jit.hpp"
+#include "jit.h"
 
 namespace testu01_gpu {
 

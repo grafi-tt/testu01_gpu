@@ -36,8 +36,8 @@
 #include <string>
 #include <vector>
 
-#include "testu01_gpu_state.hpp"
-#include "testu01_gpu_tests.hpp"
+#include "testu01_gpu_state.h"
+#include "testu01_gpu_tests.h"
 
 namespace testu01_gpu {
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The text of the instances of the tests: a line of the name of a test and its parameters as key=value (to_string),
-// and back (parse_test, parse_tests). The parameters of every struct of testu01_gpu_tests.hpp are listed once, by their
+// and back (parse_test, parse_tests). The parameters of every struct of testu01_gpu_tests.h are listed once, by their
 // keys, members and notations, for both.
 #include <bit>
 #include <charconv>
@@ -14,7 +14,7 @@
 #include <variant>
 #include <vector>
 
-#include "testu01_gpu.hpp"
+#include "testu01_gpu.h"
 
 namespace testu01_gpu {
 

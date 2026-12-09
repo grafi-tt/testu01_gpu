@@ -92,7 +92,7 @@ endif()
 
 # the device code and the parameters header, embedded into the library as raw string literals
 set(gen ${CMAKE_CURRENT_BINARY_DIR}/generated)
-foreach(pair "src/device.hpp;device.inc" "include/testu01_gpu_state.hpp;state.inc")
+foreach(pair "src/device.h;device.inc" "include/testu01_gpu_state.h;state.inc")
   list(GET pair 0 in)
   list(GET pair 1 out)
   add_custom_command(
@@ -168,9 +168,9 @@ install(
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 install(
-  FILES include/testu01_gpu.hpp
-        include/testu01_gpu_state.hpp
-        include/testu01_gpu_tests.hpp
+  FILES include/testu01_gpu.h
+        include/testu01_gpu_state.h
+        include/testu01_gpu_tests.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 install(

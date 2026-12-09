@@ -10,14 +10,14 @@
 // most 64 / w of them. Before the tests, the outputs read by the kernels are checked against xorshift128 on the host.
 // xorshift128 is F2-linear, so it fails the tests of the linear complexity (MatrixRank of large matrices, LinearComp);
 // it fails MaxOft, ClosePairs (t = 5) and Permutation (r = 5) of BigCrush as well, as it does in TestU01 on a CPU.
-// For the arguments, see example_main.hpp.
+// For the arguments, see example_main.h.
 #include <cstdint>
 #include <format>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include "example_main.hpp"
+#include "example_main.h"
 
 namespace {
 

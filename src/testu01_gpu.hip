@@ -4,11 +4,11 @@
 // from TestU01).
 //
 // The backend is HIP (ROCm: hiprtc, rocFFT, rocThrust), or CUDA if TESTU01_GPU_CUDA is defined (NVRTC, cuFFT,
-// Thrust); see gpu.hpp. This file runs the instances of the tests (Battery, a member function run of Session per
+// Thrust); see gpu.h. This file runs the instances of the tests (Battery, a member function run of Session per
 // test, of its instance); the instances of the batteries are in batteries.cpp, the kernels are compiled at run time
 // for the generator by jit.hip (Generator), the computations on the device memory (the collisions, the sorted keys,
 // ClosePairs, the FFTs) are in memory.hip, and the statistics on the host in statistics.cpp.
-#include "gpu.hpp"
+#include "gpu.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -32,11 +32,11 @@ extern "C" {
 #include <gofw.h>
 }
 
-#include "device.hpp"
-#include "jit.hpp"
-#include "memory.hpp"
-#include "statistics.hpp"
-#include "testu01_gpu.hpp"
+#include "device.h"
+#include "jit.h"
+#include "memory.h"
+#include "statistics.h"
+#include "testu01_gpu.h"
 
 namespace testu01_gpu {
 

@@ -2,7 +2,7 @@
 //
 // The device code of testu01_gpu: the tests as state machines over the outputs, and the kernels. The
 // library compiles it at run time by hiprtc (or NVRTC for CUDA), followed by the source of the generator (see Generator
-// in testu01_gpu.hpp), which defines testu01_gpu_jump and testu01_gpu_next; so the generator is inlined into the
+// in testu01_gpu.h), which defines testu01_gpu_jump and testu01_gpu_next; so the generator is inlined into the
 // kernels as
 // straight-line code. The library includes this file too, for the parameters of the kernels (the
 // structs); the device functions and the kernels are compiled only at run time (TESTU01_GPU_RTC).
@@ -14,7 +14,7 @@
 #include <hip/hip_runtime.h>
 #endif
 
-#include "testu01_gpu_state.hpp"
+#include "testu01_gpu_state.h"
 
 #ifdef TESTU01_GPU_RTC
 // The generator, defined by its source after this file: jump moves the state s forward by n outputs (the library calls

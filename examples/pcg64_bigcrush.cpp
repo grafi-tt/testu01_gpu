@@ -5,12 +5,12 @@
 // jumps to its first position by advancing the 128-bit LCG in O(log n) steps (the binary method of Brown, "Random
 // Number Generation with Arbitrary Strides", 1994), then steps it. The state and the increment are those of
 // pcg64_srandom with the seed expanded by SplitMix64. Before the tests, the outputs read by the kernels are checked
-// against the generator on the host. For the arguments, see example_main.hpp.
+// against the generator on the host. For the arguments, see example_main.h.
 #include <cstdint>
 #include <format>
 #include <stdexcept>
 
-#include "example_main.hpp"
+#include "example_main.h"
 
 namespace {
 

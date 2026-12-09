@@ -33,7 +33,7 @@ target_link_libraries(app PRIVATE testu01_gpu::testu01_gpu)
 
 or the source tree by `add_subdirectory(testu01_gpu)` and the same target. `TESTU01_GPU_BACKEND` chooses HIP or CUDA (by default HIP if CMake finds a HIP compiler, else CUDA); the installed package records it (`testu01_gpu_BACKEND`). The kernels of the tests are compiled at run time for the current device (by hiprtc or NVRTC), but those of rocThrust or Thrust (the sorts and prefix sums) are compiled by the build: for HIP, for `CMAKE_HIP_ARCHITECTURES` (default gfx1030), which must include the GPU used; for CUDA, for `CMAKE_CUDA_ARCHITECTURES` (default `native`, the GPUs of the build machine; a GPU newer than these runs their PTX, if any, compiled by the driver). `TESTU01_GPU_HOST_FLAGS` adds flags to the host code only (a list): the default is portable, and `-march=native` (passed to the host compiler by `-Xarch_host` for HIP and `-Xcompiler` for CUDA) lets the compiler vectorize the Berlekamp-Massey algorithm of LinearComp with the SIMD of the host (e.g. with AVX-512).
 
-A program built without CMake includes `include/testu01_gpu.hpp` and links `build/libtestu01_gpu.a build/testu01/lib/libprobdist.a build/testu01/lib/libmylib.a -lhiprtc -lrocfft` with `hipcc`, or for CUDA `build/libtestu01_gpu.a build/testu01/lib/libprobdist.a build/testu01/lib/libmylib.a -lnvrtc -lcufft -lcuda -lcudart` with `nvcc` (`-lprobdist -lmylib` in place of the two archives with an installation of TestU01).
+A program built without CMake includes `include/testu01_gpu.h` and links `build/libtestu01_gpu.a build/testu01/lib/libprobdist.a build/testu01/lib/libmylib.a -lhiprtc -lrocfft` with `hipcc`, or for CUDA `build/libtestu01_gpu.a build/testu01/lib/libprobdist.a build/testu01/lib/libmylib.a -lnvrtc -lcufft -lcuda -lcudart` with `nvcc` (`-lprobdist -lmylib` in place of the two archives with an installation of TestU01).
 
 ## Usage
 
@@ -51,7 +51,7 @@ The library compiles its kernels with the source by hiprtc (HIP) or NVRTC (CUDA)
 The kernels are compiled at run time, rather than from a header by the compiler of the user's program, for generators that are known only at run time: a search of generators (as the [kernel search of melty2](https://github.com/grafi-tt/melty2/tree/main/search)) tests thousands of candidate structures, given as data, in one process. Each of them is compiled into the kernels as straight-line code, with its constants (e.g. rotation amounts) inlined, without the cost of interpreting the structure on GPU (branches over its operations, and rotation amounts as variables), and the process keeps the GPU context, the plans of the FFTs and the device memory across the candidates, instead of a build and a start of a program for each of them. For a fixed generator, a header implementation compiled with the program would run as fast; the run-time compilation also lets the program be compiled by a host compiler only (C++17, without hipcc or nvcc), linking the prebuilt library, at the cost of the dependency on hiprtc or NVRTC, of the errors of the source found only at run time, and of a few seconds of compilation at every start.
 
 ```cpp
-#include "testu01_gpu.hpp"
+#include "testu01_gpu.h"
 
 const testu01_gpu::Generator gen(source);  // compiles the kernels (a few seconds), reused across runs
 testu01_gpu::State state{};                // the state at the position 0, e.g. a key in state.w[0..]
@@ -62,7 +62,7 @@ std::vector<testu01_gpu::TestParams> tests = testu01_gpu::suite_tests(testu01_gp
 const testu01_gpu::Summary s = battery.run(gen, state, tests, o);  // min_p, max_p, max_z, flagged
 ```
 
-The tests run are a list of their instances, in the order of the list: `TestParams` is a `std::variant` of a struct of the parameters per test (`PokerParams{n, r, d, k}`, `CouponParams{n, r, d}`, ..., see [include/testu01_gpu_tests.hpp](include/testu01_gpu_tests.hpp)), with the names of TestU01 (an instance is a line of bbattery.c).
+The tests run are a list of their instances, in the order of the list: `TestParams` is a `std::variant` of a struct of the parameters per test (`PokerParams{n, r, d, k}`, `CouponParams{n, r, d}`, ..., see [include/testu01_gpu_tests.h](include/testu01_gpu_tests.h)), with the names of TestU01 (an instance is a line of bbattery.c).
 
 * `suite_tests(suite, scale)`: the instances of a battery, `Suite::kSmallCrush`, `Suite::kCrush` or `Suite::kBigCrush`, in the order below; `scale` multiplies their sample sizes (e.g. 16 for 16 times the samples: n, the number of matrices of MatrixRank, K of AppearanceSpacings, and the number N of the sums of SampleMean and of the sequences of Fourier3 and LempelZiv).
 * `select_tests(tests, names)`: the instances of the tests named, comma-separated (as in `testu01_gpu::kAllTests`).

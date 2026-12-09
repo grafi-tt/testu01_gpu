@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The run-time compilation of the kernels: the device code (device.hpp) followed by the source of the generator,
+// The run-time compilation of the kernels: the device code (device.h) followed by the source of the generator,
 // compiled by hiprtc (or NVRTC) for the current device and loaded as a
-// module (Generator::Impl of jit.hpp).
-#include "jit.hpp"
+// module (Generator::Impl of jit.h).
+#include "jit.h"
 
 #include <string>
 #include <string_view>
@@ -14,7 +14,7 @@ namespace testu01_gpu {
 
 namespace {
 
-// the sources of device.hpp and testu01_gpu_state.hpp, embedded by the build as raw string literals
+// the sources of device.h and testu01_gpu_state.h, embedded by the build as raw string literals
 constexpr char kDeviceSource[] =
 #include "device.inc"
     ;
@@ -23,7 +23,7 @@ constexpr char kStateSource[] =
     ;
 
 #ifdef TESTU01_GPU_CUDA
-// NVRTC: the program of the source (with the header testu01_gpu_state.hpp) compiled for the current device, as
+// NVRTC: the program of the source (with the header testu01_gpu_state.h) compiled for the current device, as
 // a CUBIN for its architecture if NVRTC supports it, else as the PTX of the newest architecture below it (which
 // the driver compiles when loading it)
 std::vector<char> compile_program(const std::string& src) {
@@ -48,9 +48,9 @@ std::vector<char> compile_program(const std::string& src) {
     const bool cubin = use == want;
     const std::string arch = std::format("--gpu-architecture={}{}", cubin ? "sm_" : "compute_", use);
     const char* opts[] = {arch.c_str(), "--std=c++17"};
-    const char *headers[] = {kStateSource}, *include_names[] = {"testu01_gpu_state.hpp"};
+    const char *headers[] = {kStateSource}, *include_names[] = {"testu01_gpu_state.h"};
     nvrtcProgram prog;
-    rtc(nvrtcCreateProgram(&prog, src.c_str(), "device.hpp", 1, headers, include_names), "nvrtcCreateProgram");
+    rtc(nvrtcCreateProgram(&prog, src.c_str(), "device.h", 1, headers, include_names), "nvrtcCreateProgram");
     const nvrtcResult r = nvrtcCompileProgram(prog, 2, opts);
     if (r != NVRTC_SUCCESS) {
         size_t n = 0;
@@ -75,7 +75,7 @@ std::vector<char> compile_program(const std::string& src) {
     return code;
 }
 #else
-// hiprtc: the program of the source (with the header testu01_gpu_state.hpp) compiled for the current device
+// hiprtc: the program of the source (with the header testu01_gpu_state.h) compiled for the current device
 std::vector<char> compile_program(const std::string& src) {
     const auto rtc = [](hiprtcResult r, std::string_view what) {
         if (r != HIPRTC_SUCCESS) throw std::runtime_error(std::format("{}: {}", what, hiprtcGetErrorString(r)));
@@ -86,9 +86,9 @@ std::vector<char> compile_program(const std::string& src) {
     CK(hipGetDeviceProperties(&prop, dev));
     const std::string arch = std::format("--offload-arch={}", std::string_view(prop.gcnArchName));
     const char* opts[] = {arch.c_str(), "-O3", "-std=c++17"};
-    const char *headers[] = {kStateSource}, *include_names[] = {"testu01_gpu_state.hpp"};
+    const char *headers[] = {kStateSource}, *include_names[] = {"testu01_gpu_state.h"};
     hiprtcProgram prog;
-    rtc(hiprtcCreateProgram(&prog, src.c_str(), "device.hpp", 1, headers, include_names), "hiprtcCreateProgram");
+    rtc(hiprtcCreateProgram(&prog, src.c_str(), "device.h", 1, headers, include_names), "hiprtcCreateProgram");
     const hiprtcResult r = hiprtcCompileProgram(prog, 3, opts);
     if (r != HIPRTC_SUCCESS) {
         size_t n = 0;

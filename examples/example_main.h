@@ -27,7 +27,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "testu01_gpu.hpp"
+#include "testu01_gpu.h"
 
 namespace example {
 

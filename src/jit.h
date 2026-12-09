@@ -9,9 +9,9 @@
 #include <string>
 #include <string_view>
 
-#include "device.hpp"
-#include "gpu.hpp"
-#include "testu01_gpu.hpp"
+#include "device.h"
+#include "gpu.h"
+#include "testu01_gpu.h"
 
 namespace testu01_gpu {
 
@@ -36,7 +36,7 @@ inline void check(CUresult e, std::string_view what, const char* file, int line)
 #endif
 #define CK(x) ::testu01_gpu::check((x), #x, __FILE__, __LINE__)
 
-// The kernels of device.hpp for a generator, compiled at run time by hiprtc (or NVRTC) with the source of the
+// The kernels of device.h for a generator, compiled at run time by hiprtc (or NVRTC) with the source of the
 // generator after the device code, so that the generator is inlined as straight-line code (which is
 // several times faster than interpreting a generator on GPU), and loaded as a module.
 struct Generator::Impl {

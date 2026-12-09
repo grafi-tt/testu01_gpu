@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "testu01_gpu.hpp"
+#include "testu01_gpu.h"
 
 namespace testu01_gpu {
 

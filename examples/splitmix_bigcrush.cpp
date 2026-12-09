@@ -3,11 +3,11 @@
 // splitmix_bigcrush [seed] [scale] [tests] [fast] [battery] : run the tests of testu01_gpu on the upper 32 bits of
 // SplitMix64, as a counter-based generator: the output at the position i is that of the state
 // seed + (i + 1) * 0x9e3779b97f4a7c15, and a jump adds to the position. An example of the library, and a check of the
-// tests on a good generator (the p-values are uniform). For the arguments, see example_main.hpp.
+// tests on a good generator (the p-values are uniform). For the arguments, see example_main.h.
 // The generator source is the same for HIP and CUDA (TESTU01_GPU_CUDA).
 #include <cstdint>
 
-#include "example_main.hpp"
+#include "example_main.h"
 
 namespace {
 

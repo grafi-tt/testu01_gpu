@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The statistics of the tests on the host (see statistics.hpp), with probdist of TestU01.
-#include "statistics.hpp"
+// The statistics of the tests on the host (see statistics.h), with probdist of TestU01.
+#include "statistics.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +15,7 @@ extern "C" {
 #include <gofw.h>
 }
 
-#include "testu01_gpu.hpp"
+#include "testu01_gpu.h"
 
 namespace testu01_gpu {
 
